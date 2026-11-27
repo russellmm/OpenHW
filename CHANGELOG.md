@@ -4,6 +4,20 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.0 — 2026-11-27 — desktop widget (OpenFan's overlay, on Windows and Linux)
+
+- **Widget Icons** (File menu and tray menu): a floating desktop widget of colored sensor tiles, with OpenFan's
+  overlay layout. Each tile shows its name on top and the value below. Sizes are XSmall / Small / Normal / Large / Huge
+  (132 × 58 px tiles at Normal). Choose the tiles per row (or all in one row), opacity, always on top and lock
+  position. Drag the widget anywhere and it reopens there; if that monitor is gone, it comes back on screen. Right-click
+  it for these options, Reset position and Hide widget; double-click opens the sensor window. It never takes focus.
+- Sensor rows have **Add to widget**, **Remove from widget** and **Widget settings…**. The Widget Icons window works
+  like Tray Icons (search, colors including custom ones, reorder, remove), and you can click a tile's name to rename it.
+- Values follow OpenFan's rules: whole numbers for W, temperatures, RPM and %; at most one decimal otherwise; "—" when
+  there's no reading. The widget's sensors stay live while their groups are collapsed or the window is hidden.
+- The same code runs on both systems: on Linux the widget runs under XWayland. It re-applies its saved place a few
+  times after GNOME maps it, because GNOME moves borderless windows after mapping them.
+
 ## 1.0.1 — 2026-11-19 — the CPU boot power limit works on the WRX90E; hsmp-control retired
 
 - The CPU's **At boot** power limit (Power Limits) is applied by openhw-helper, once per boot as it starts, from

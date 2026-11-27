@@ -11,6 +11,7 @@ using OpenHW.App.Sensors;
 using OpenHW.App.Settings;
 using OpenHW.App.SensorWindow;
 using OpenHW.App.Tray;
+using OpenHW.App.Widget;
 
 namespace OpenHW.App;
 
@@ -36,6 +37,8 @@ public sealed class App : Application
     private SettingsWindow? _settingsWindow;
     private SensorSettingsWindow? _sensorSettingsWindow;
     private TrayIconsWindow? _trayIconsWindow;
+    private WidgetIconsWindow? _widgetIconsWindow;
+    private SensorWidget? _widget;
     private LayoutWindow? _layoutWindow;
     private readonly Dictionary<string, SensorGraphWindow> _graphs = new(StringComparer.Ordinal);
     private readonly AlertMonitor _alerts = new(AlertStore.Load());
@@ -78,6 +81,7 @@ public sealed class App : Application
             _window = new MainWindow(_hub, _power, new WindowCommands(ShowCpuFrequency, ShowPowerLimits, ShowSettings, () => lifetime.Shutdown())
             {
                 TrayStateOf = TrayStateOf, AddToTray = AddToTray, RemoveFromTray = RemoveFromTray, ShowGraph = ShowGraph,
+                WidgetStateOf = WidgetStateOf, AddToWidget = AddToWidget, RemoveFromWidget = RemoveFromWidget, ShowWidgetIcons = ShowWidgetIcons,
                 ShowTrayIcons = ShowTrayIcons, ShowSensorSettings = ShowSensorSettings, ShowGpuLending = OperatingSystem.IsLinux() ? ShowGpuLending : null, ShowFanControl = ShowFanControl, ShowHardwareCheck = ShowHardwareCheck, ShowBmcLog = ShowBmcLog, ShowBiosSettings = ShowBiosSettings, ShowBiosSetup = ShowBiosSetup, ShowAlerts = ShowAlerts, AlertSettings = ShowAlertSettings, ShowLayout = ShowLayout,
                 Alerting = () => _alerts.AlertingSensors,
                 IsLogging = () => _logger is not null, StartLogging = () => _ = StartLoggingAsync(), StopLogging = StopLogging,
@@ -85,6 +89,7 @@ public sealed class App : Application
             _window.ApplyDisplay(_settings);
             RemapRenumbered(); // before the tray icons are built
             if (!Program.StartInTray) _window.Show(); // started at login with --tray: icons only until asked
+            ApplyWidget(); // the desktop widget shows with --tray too: it's part of the desktop, like the icons
             if (Program.Instance is { } instance) instance.ShowRequested += () => Dispatcher.UIThread.Post(ShowWindow);
 
             lifetime.Exit += (_, _) =>
@@ -95,6 +100,7 @@ public sealed class App : Application
                 _poll?.Dispose();
                 _fans.ReleaseAll(); // OpenHW-driven fans back to their BMC curves (the helper's lease would do it in 15 s)
                 foreach (var (_, icon) in _trayIcons) icon.Dispose();
+                _widget?.Close();
                 _logger?.Dispose();
                 _notifier.Dispose();
                 Program.Instance?.Dispose();
@@ -204,6 +210,12 @@ public sealed class App : Application
             new("GPU Lending…", () => Dispatcher.UIThread.Post(ShowGpuLending)) { Visible = OperatingSystem.IsLinux },
             TrayMenuItem.Separator,
             new("Tray Icons…", () => Dispatcher.UIThread.Post(ShowTrayIcons)),
+            new("Widget Icons…", () => Dispatcher.UIThread.Post(ShowWidgetIcons)),
+            new("", () => Dispatcher.UIThread.Post(ToggleWidget))
+            {
+                DynamicLabel = () => _settings.WidgetVisible ? "Hide Widget" : "Show Widget",
+                Visible = () => _settings.WidgetIcons.Count > 0,
+            },
             new("Settings…", () => Dispatcher.UIThread.Post(ShowSettings)),
             new("Exit", () => Dispatcher.UIThread.Post(() => lifetime.Shutdown())),
         ];
@@ -325,6 +337,105 @@ public sealed class App : Application
         _trayIconsWindow?.RefreshTrayRows();
     }
 
+    private TrayState WidgetStateOf(string sensorId)
+    {
+        if (_settings.WidgetIcons.Any(t => ResolveWidgetId(t) == sensorId)) return new TrayState(true, false, null);
+        var item = _hub.Inventory.FirstOrDefault(i => i.Id == sensorId);
+        if (item?.Unit == "flag") return new TrayState(false, false, "Yes/No readings can't be shown as a widget value");
+        return new TrayState(false, true, null);
+    }
+
+    // As in File → Widget Icons: the next colour not in use; the widget is shown if it was hidden.
+    private void AddToWidget(string sensorId)
+    {
+        if (!WidgetStateOf(sensorId).CanAdd) return;
+        _settings.WidgetIcons.Add(new WidgetSensor { SensorId = sensorId, Colour = WidgetIconsWindow.NextColour(_settings.WidgetIcons.Select(t => t.Colour)) });
+        _settings.WidgetVisible = true;
+        _settings.Save();
+        ApplyWidget();
+    }
+
+    private void RemoveFromWidget(string sensorId)
+    {
+        if (_settings.WidgetIcons.RemoveAll(t => ResolveWidgetId(t) == sensorId) == 0) return;
+        _settings.Save();
+        ApplyWidget();
+    }
+
+    private string? ResolveWidgetId(WidgetSensor config) =>
+        config.SensorId == AppSettings.CpuTemperature ? _hub.CpuTemperatureId() : config.SensorId;
+
+    /// <summary>Creates, shows, restyles or hides the desktop widget to match the settings, and fills it.</summary>
+    private void ApplyWidget()
+    {
+        if (_exiting) return;
+        if (!_settings.WidgetVisible || _settings.WidgetIcons.Count == 0)
+        {
+            _widget?.Hide();
+            UpdateTray(); // un-pins the widget's sensors
+            return;
+        }
+        if (_widget is null) _widget = new SensorWidget(_settings, new WidgetActions(ShowWindow, ShowWidgetIcons, HideWidget));
+        else _widget.ApplySettings();
+        if (!_widget.IsVisible) _widget.ShowAtSavedPlace();
+        UpdateTray(); // pins the widget's sensors and fills its tiles
+    }
+
+    private void HideWidget()
+    {
+        _settings.WidgetVisible = false;
+        _settings.Save();
+        ApplyWidget();
+    }
+
+    private void ToggleWidget()
+    {
+        _settings.WidgetVisible = !_settings.WidgetVisible;
+        _settings.Save();
+        ApplyWidget();
+    }
+
+    private void ShowWidgetIcons()
+    {
+        if (_widgetIconsWindow is null) WindowPlaces.Track(_widgetIconsWindow = new WidgetIconsWindow(_settings, _hub, ApplyWidget), "widget-icons");
+        _widgetIconsWindow.Show();
+        _widgetIconsWindow.Activate();
+    }
+
+    /// <summary>The widget's tiles for this poll: whole numbers with the sensor's unit ("45°C", "312 W"), its name below.</summary>
+    private void UpdateWidget(IReadOnlyDictionary<string, HardwareItem> items)
+    {
+        if (_widget is not { IsVisible: true }) return;
+        var tiles = _settings.WidgetIcons.Select(config =>
+        {
+            var id = ResolveWidgetId(config);
+            var item = id is null ? null : items.GetValueOrDefault(id);
+            if (item is null) return new WidgetTile("—", config.Label ?? "Not present", config.Colour, $"{config.SensorId}: not present now");
+            var stats = _hub.Get(item.Id);
+            var value = stats.Current is { } v ? SensorPresentation.Scale(item, v) : (double?)null;
+            var name = SensorPresentation.DisplayName(item);
+            string F(double? x) => x is { } y ? SensorPresentation.Format(item, SensorPresentation.Scale(item, y)) : "–";
+            var tip = $"{name}: {F(stats.Current)}\nMin {F(stats.Minimum)}  ·  Max {F(stats.Maximum)}  ·  Avg {F(stats.Average)}";
+            return new WidgetTile(WidgetText(value, SensorPresentation.DisplayUnit(item)), config.Label ?? name, config.Colour, tip);
+        }).ToList();
+        _widget.Update(tiles);
+    }
+
+    /// <summary>
+    /// A widget value, as OpenFan's overlay showed it: whole numbers for W, °C (any temperature), RPM and %, one decimal
+    /// at most otherwise ("45 °C", "312 W", "1.2 V"); "—" with no reading, never a made-up zero.
+    /// </summary>
+    internal static string WidgetText(double? value, string unit)
+    {
+        if (value is not { } v || !double.IsFinite(v)) return "—";
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var whole = Math.Round(v, MidpointRounding.AwayFromZero).ToString("0", c);
+        if (unit == "pstate") return "P" + whole;
+        if (unit == "lanes") return "x" + whole;
+        var num = unit is "W" or "RPM" or "%" || unit.StartsWith('°') ? whole : Math.Round(v, 1, MidpointRounding.AwayFromZero).ToString("0.#", c);
+        return unit.Length == 0 ? num : $"{num} {unit}";
+    }
+
     private void RemoveFromTray(string sensorId)
     {
         if (_settings.TrayIcons.RemoveAll(t => ResolveTrayId(t) == sensorId) == 0) return;
@@ -370,6 +481,7 @@ public sealed class App : Application
             _window.ApplyDisplay(_settings);
         }
         _ = RebuildTrayAsync();
+        ApplyWidget();
     }
 
     // Runs on a timer thread: hardware reads stay off the UI thread; only the repaint is posted to it.
@@ -522,10 +634,12 @@ public sealed class App : Application
     private void UpdateTray()
     {
         if (_exiting) return;
-        var ids = _settings.TrayIcons.Select(ResolveTrayId).OfType<string>().Concat(_graphs.Keys).Concat(_loggedIds)
+        var widgetIds = _settings.WidgetVisible ? _settings.WidgetIcons.Select(ResolveWidgetId).OfType<string>() : [];
+        var ids = _settings.TrayIcons.Select(ResolveTrayId).OfType<string>().Concat(widgetIds).Concat(_graphs.Keys).Concat(_loggedIds)
             .Concat(_alerts.WatchedSensors).Concat(FanCurveSensorIds()).Concat(_fanControl?.LiveSensorIds() ?? []).ToArray();
         _hub.SetPinned(ids); // tray, graphed, logged and alerted sensors stay live even inside a collapsed group
         var items = _hub.Inventory.ToDictionary(i => i.Id, StringComparer.Ordinal);
+        UpdateWidget(items);
         var groups = _trayIcons.Count == 0 ? [] : SensorPresentation.Build(_hub.Inventory, _hub.Children, _hub.Machine);
         var before = _trayInfo;
         _trayInfo = _trayIcons.ToDictionary(t => t.Config, t => SensorInfo(t.Config, groups));

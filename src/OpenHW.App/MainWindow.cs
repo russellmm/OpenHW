@@ -28,6 +28,14 @@ public sealed record WindowCommands(Action ShowCpuFrequency, Action ShowPowerLim
     /// <summary>File → Tray Icons… and a sensor's "Tray icon settings…".</summary>
     public Action? ShowTrayIcons { get; init; }
 
+    /// <summary>The desktop widget's tiles for sensor rows (the row context menu), as for the tray.</summary>
+    public Func<string, TrayState>? WidgetStateOf { get; init; }
+    public Action<string>? AddToWidget { get; init; }
+    public Action<string>? RemoveFromWidget { get; init; }
+
+    /// <summary>File → Widget Icons… and a sensor's "Widget settings…".</summary>
+    public Action? ShowWidgetIcons { get; init; }
+
     /// <summary>The footer gear: HWiNFO's Sensor Settings dialog (scaffolding for now); null falls back to ShowSettings.</summary>
     public Action? ShowSensorSettings { get; init; }
 
@@ -471,11 +479,16 @@ public sealed class MainWindow : Window
             disabledTip: tray is null ? NotYet : tray.InTray ? "Already in the tray" : tray.WhyNot);
         var remove = Item("Remove from tray", tray is { InTray: true } ? () => _commands!.RemoveFromTray?.Invoke(row.Id) : null,
             disabledTip: tray is null ? NotYet : "Not in the tray");
+        var widget = _commands?.WidgetStateOf?.Invoke(row.Id);
+        var addWidget = Item("Add to widget", widget is { InTray: false, CanAdd: true } ? () => _commands!.AddToWidget?.Invoke(row.Id) : null,
+            disabledTip: widget is null ? NotYet : widget.InTray ? "Already in the widget" : widget.WhyNot);
+        var removeWidget = Item("Remove from widget", widget is { InTray: true } ? () => _commands!.RemoveFromWidget?.Invoke(row.Id) : null,
+            disabledTip: widget is null ? NotYet : "Not in the widget");
         menu.Items.Clear();
         foreach (var item in new Control[]
         {
             Item("Show Graph", _commands?.ShowGraph is { } graph ? () => graph(row.Id) : null, bold: true),
-            add, remove,
+            add, remove, addWidget, removeWidget,
             Item("Disable monitoring", row.Disabled ? null : () => _custom.SetDisabled(row.Id, true), "Delete", "Monitoring is already off"),
             Item("Enable monitoring", row.Disabled ? () => _custom.SetDisabled(row.Id, false) : null, "Insert", "Monitoring is already on"),
             Item("Rename", () => _ = RenameAsync(row), "F2"),
@@ -489,6 +502,7 @@ public sealed class MainWindow : Window
             Item("Customize values…", SensorPresentation.CanCustomize(row.Item) ? () => _ = CustomizeAsync(row) : null,
                 disabledTip: "Yes/No, P-state and link-width readings are labels, not numbers to rescale"),
             Item("Tray icon settings…", _commands?.ShowTrayIcons ?? _commands?.ShowSettings),
+            Item("Widget settings…", _commands?.ShowWidgetIcons),
             Item("OSD settings…"),
             Item("OSD (RTSS) settings…"),
             Item("Alert settings…", _commands?.AlertSettings is { } alert ? () => alert(row.Id) : null),
@@ -722,6 +736,7 @@ public sealed class MainWindow : Window
         {
             if (c.ShowAlerts is { } alerts) file.Items.Add(Item("_Alerts…", alerts));
             if (c.ShowTrayIcons is { } trayIcons) file.Items.Add(Item("_Tray Icons…", trayIcons));
+            if (c.ShowWidgetIcons is { } widgetIcons) file.Items.Add(Item("_Widget Icons…", widgetIcons));
             // Fan Control lives under File on both systems (owner, 2026-11-18; was under Power).
             if (c.ShowFanControl is { } fanControl) file.Items.Add(Item("Fan _Control…", fanControl));
             if (c.ShowHardwareCheck is { } hardwareCheck) file.Items.Add(Item("_Hardware Check…", hardwareCheck));

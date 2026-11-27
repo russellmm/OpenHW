@@ -69,7 +69,7 @@ public static class TrayIconRenderer
     }
 
     // BT.601 luminance: a pale tile gets dark text, anything else white.
-    private static Color TextColorFor(Color background) =>
+    internal static Color TextColorFor(Color background) =>
         (0.299 * background.R + 0.587 * background.G + 0.114 * background.B) / 255.0 > 0.62
             ? Color.Parse("#141414")
             : Colors.White;

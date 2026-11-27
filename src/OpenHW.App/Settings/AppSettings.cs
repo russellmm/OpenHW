@@ -10,6 +10,17 @@ public sealed class TraySensor
     public string Colour { get; set; } = "#C0392B";
 }
 
+/// <summary>A sensor shown on the desktop widget: its value on a tile of <see cref="Colour"/>, its name below.</summary>
+public sealed class WidgetSensor
+{
+    /// <summary>A sensor id, or <see cref="AppSettings.CpuTemperature"/> for "this machine's CPU temperature".</summary>
+    public string SensorId { get; set; } = AppSettings.CpuTemperature;
+    public string Colour { get; set; } = "#C0392B";
+
+    /// <summary>The tile's own name (renamed in Widget Icons); null = the sensor's name.</summary>
+    public string? Label { get; set; }
+}
+
 /// <summary>
 /// User preferences, kept in ~/.config/openhw/settings.json. A missing or unreadable file means the defaults, which
 /// match OpenHW before settings existed: 2 s polls and one CPU-temperature tray icon on a red tile.
@@ -83,6 +94,38 @@ public sealed class AppSettings
 
     /// <summary>Large tiles: value in the panel's font on a wide coloured tile (GNOME AppIndicators), instead of a 22 px square.</summary>
     public bool TrayLargeTiles { get; set; } = true;
+
+    // File → Widget Icons: a floating desktop widget with one tile per sensor (OpenFan's widget, in OpenHW).
+
+    /// <summary>The widget's sensors, in order (left to right, then top to bottom). Empty = no widget.</summary>
+    public List<WidgetSensor> WidgetIcons { get; set; } = [];
+
+    /// <summary>The widget is on screen (its own "Hide widget" turns this off; the tray menu and Widget Icons turn it back on).</summary>
+    public bool WidgetVisible { get; set; } = true;
+
+    /// <summary>Tile size: an index into <see cref="WidgetSizes"/>.</summary>
+    public int WidgetSize { get; set; } = 2;
+    public static readonly string[] WidgetSizes = ["XSmall", "Small", "Normal", "Large", "Huge"]; // OpenFan's
+
+    /// <summary>Where the widget was left (screen pixels, top-left); null = top-left of the primary monitor, below the panel.</summary>
+    public int? WidgetX { get; set; }
+    public int? WidgetY { get; set; }
+
+    /// <summary>Tiles per row; 0 = all in one row.</summary>
+    public int WidgetColumns { get; set; } = 2;
+    public const int MaxWidgetColumns = 12;
+
+    /// <summary>The widget stays above other windows.</summary>
+    public bool WidgetOnTop { get; set; } = true;
+
+    /// <summary>The widget can't be dragged (so a click on it never moves it by accident).</summary>
+    public bool WidgetLocked { get; set; }
+
+    /// <summary>Each tile shows its sensor's name under the value.</summary>
+    public bool WidgetNames { get; set; } = true;
+
+    /// <summary>How opaque the widget is, in percent (30–100).</summary>
+    public int WidgetOpacity { get; set; } = 100;
 
     // Sensor Settings → General (HWiNFO's names). Defaults are what OpenHW did before these were switches.
 
@@ -161,12 +204,21 @@ public sealed class AppSettings
         TrayIcons = TrayIcons.Where(t => !string.IsNullOrWhiteSpace(t.SensorId)).DistinctBy(t => t.SensorId).ToList();
         foreach (var icon in TrayIcons)
             if (!IsColor(icon.Colour)) icon.Colour = Colours[0].Hex;
+        WidgetIcons = WidgetIcons.Where(t => !string.IsNullOrWhiteSpace(t.SensorId)).DistinctBy(t => t.SensorId).ToList();
+        foreach (var tile in WidgetIcons)
+        {
+            if (!IsColor(tile.Colour)) tile.Colour = Colours[0].Hex;
+            if (string.IsNullOrWhiteSpace(tile.Label)) tile.Label = null;
+        }
+        WidgetSize = Math.Clamp(WidgetSize, 0, WidgetSizes.Length - 1);
+        WidgetColumns = Math.Clamp(WidgetColumns, 0, MaxWidgetColumns);
+        WidgetOpacity = Math.Clamp(WidgetOpacity, 30, 100);
         CustomColours = CustomColours.Where(IsColor).Select(h => h.ToUpperInvariant()).Where(h => PresetName(h) is null)
             .Distinct().TakeLast(MaxCustomColours).ToList();
         StartAtLogin = AutostartEnabled(); // the file is the truth: the user may have removed or disabled it elsewhere
     }
 
-    /// <summary>Points tray icons for a renumbered hwmon sensor at its current id; true (unsaved) if any moved.</summary>
+    /// <summary>Points tray icons and widget tiles for a renumbered hwmon sensor at its current id; true (unsaved) if any moved.</summary>
     public bool Remap(Sensors.ISensorIdMap renumbering)
     {
         var changed = false;
@@ -178,7 +230,16 @@ public sealed class AppSettings
             changed = true;
         }
         if (changed) TrayIcons = TrayIcons.DistinctBy(t => t.SensorId).ToList();
-        return changed;
+        var widget = false;
+        foreach (var tile in WidgetIcons)
+        {
+            var id = renumbering.Id(tile.SensorId);
+            if (id == tile.SensorId) continue;
+            tile.SensorId = id;
+            widget = true;
+        }
+        if (widget) WidgetIcons = WidgetIcons.DistinctBy(t => t.SensorId).ToList();
+        return changed || widget;
     }
 
     /// <summary>
