@@ -89,8 +89,7 @@ public sealed class App : Application
             _window.ApplyDisplay(_settings);
             RemapRenumbered(); // before the tray icons are built
             if (!Program.StartInTray) _window.Show(); // started at login with --tray: icons only until asked
-            WidgetLog.Write($"OpenHW {typeof(App).Assembly.GetName().Version} started{(Program.StartInTray ? " --tray" : "")}; widget {(_settings.WidgetVisible ? "on" : "off")}, {_settings.WidgetIcons.Count} tiles");
-            ApplyWidget(); // the desktop widget shows with --tray too: it's part of the desktop, like the icons
+            StartWidget(); // the desktop widget shows with --tray too: it's part of the desktop, like the icons
             if (Program.Instance is { } instance) instance.ShowRequested += () => Dispatcher.UIThread.Post(ShowWindow);
 
             lifetime.Exit += (_, _) =>
@@ -387,23 +386,50 @@ public sealed class App : Application
                 _widgetShown = widget.IsVisible;
                 WidgetLog.Write(widget.IsVisible ? "visible" : "hidden");
             };
-            // A destroyed window can't be shown again: the next poll makes a new one (EnsureWidget).
-            widget.Closed += (_, _) => { if (_widget == widget) _widget = null; _widgetShown = false; };
+            // Destroyed by something other than OpenHW's exit: make a new one (a few times a run at most).
+            widget.Closed += (_, _) =>
+            {
+                if (_widget == widget) _widget = null;
+                _widgetShown = false;
+                if (!_exiting && _widgetRecreations++ < 3) Dispatcher.UIThread.Post(() => ShowWidgetIfWanted("window destroyed"));
+            };
         }
         else _widget.ApplySettings();
         if (!_widget.IsVisible) _widget.ShowAtSavedPlace();
         UpdateTray(); // pins the widget's sensors and fills its tiles
     }
 
+    private int _widgetRecreations;
+
+    /// <summary>How long OpenHW waits at login (<c>--tray</c>) before showing the widget.</summary>
+    internal static readonly TimeSpan WidgetLoginDelay = TimeSpan.FromSeconds(10);
+
     /// <summary>
-    /// Every poll: the widget should be on screen (set to show, has tiles, not closed for this run) but isn't — put it
-    /// back. After a reboot it was once missing from the start (1.1.1); this covers whatever removed it, and the log says what.
+    /// Shows the widget at start, as settings.json says (WidgetVisible). Started at login (<c>--tray</c>), it waits
+    /// <see cref="WidgetLoginDelay"/> first: after a reboot, the widget created the moment OpenHW started at login was
+    /// missing (1.1.1), while the displays and GPU drivers were still coming up. When monitors are added, removed or
+    /// changed later, a widget that should be showing is shown again. There is no polling.
     /// </summary>
-    private void EnsureWidget()
+    private void StartWidget()
+    {
+        WidgetLog.Write($"OpenHW {typeof(App).Assembly.GetName().Version} started{(Program.StartInTray ? " --tray" : "")}; " +
+                        $"widget {(_settings.WidgetVisible ? "on" : "off")}, {_settings.WidgetIcons.Count} tiles");
+        if (_window?.Screens is { } screens) screens.Changed += (_, _) => Dispatcher.UIThread.Post(() => ShowWidgetIfWanted("displays changed"));
+        if (!Program.StartInTray)
+        {
+            ApplyWidget();
+            return;
+        }
+        WidgetLog.Write($"login start: showing the widget in {WidgetLoginDelay.TotalSeconds:0} s");
+        DispatcherTimer.RunOnce(() => ShowWidgetIfWanted("login delay over"), WidgetLoginDelay);
+    }
+
+    /// <summary>Shows the widget if settings.json says it should be on screen and it isn't (and wasn't closed this run).</summary>
+    private void ShowWidgetIfWanted(string why)
     {
         if (_exiting || !_settings.WidgetVisible || _settings.WidgetIcons.Count == 0) return;
         if (_widget is { IsVisible: true } or { HiddenForRun: true }) return;
-        WidgetLog.Write(_widget is null ? "missing: creating it again" : "not on screen: showing it again");
+        WidgetLog.Write($"{why}: {(_widget is null ? "creating" : "showing")} the widget");
         try { ApplyWidget(); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
@@ -551,7 +577,6 @@ public sealed class App : Application
             foreach (var graph in _graphs.Values) graph.Refresh();
             _alertsWindow?.Refresh();
             foreach (var dialog in _alertDialogs.Values) dialog.Refresh();
-            EnsureWidget();
             UpdateTray();
         });
     }

@@ -4,6 +4,16 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.3 — 2026-11-28 — the widget waits for the desktop at login; no polling
+
+- 1.1.2's check every poll is gone (owner: poor practice). Whether the widget is shown is the `WidgetVisible` setting
+  in settings.json, as before, and the widget is now shown in response to events only:
+  - **at login** (OpenHW started with `--tray` by its login entry) it appears 10 s after OpenHW starts, once the
+    displays and GPU drivers are up. Started any other way, it appears at once.
+  - when **monitors are added, removed or changed**, a widget that should be on screen and isn't is shown again.
+  - if its window is **destroyed** by anything but OpenHW's own exit, a new one is made (at most 3 times a run).
+- `widget.log` (from 1.1.2) records each of these.
+
 ## 1.1.2 — 2026-11-28 — the widget puts itself back if it's missing
 
 - After a reboot the widget could be missing even though it was set to show: OpenHW starting at login never had a
