@@ -213,7 +213,7 @@ public sealed class App : Application
             new("Widget Icons…", () => Dispatcher.UIThread.Post(ShowWidgetIcons)),
             new("", () => Dispatcher.UIThread.Post(ToggleWidget))
             {
-                DynamicLabel = () => _settings.WidgetVisible ? "Hide Widget" : "Show Widget",
+                DynamicLabel = () => _widgetShown ? "Hide Widget" : "Show Widget",
                 Visible = () => _settings.WidgetIcons.Count > 0,
             },
             new("Settings…", () => Dispatcher.UIThread.Post(ShowSettings)),
@@ -375,7 +375,12 @@ public sealed class App : Application
             UpdateTray(); // un-pins the widget's sensors
             return;
         }
-        if (_widget is null) _widget = new SensorWidget(_settings, new WidgetActions(ShowWindow, ShowWidgetIcons, HideWidget));
+        if (_widget is null)
+        {
+            _widget = new SensorWidget(_settings, new WidgetActions(ShowWindow, ShowWidgetIcons, HideWidget));
+            // The tray menu's label is read on the D-Bus thread, where the window can't be asked: keep a copy.
+            _widget.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) _widgetShown = _widget.IsVisible; };
+        }
         else _widget.ApplySettings();
         if (!_widget.IsVisible) _widget.ShowAtSavedPlace();
         UpdateTray(); // pins the widget's sensors and fills its tiles
@@ -388,9 +393,17 @@ public sealed class App : Application
         ApplyWidget();
     }
 
+    private volatile bool _widgetShown;
+
+    // Follows what's on screen: a widget closed by Alt+F4 is hidden but still set to show, so "Show Widget" brings it back.
     private void ToggleWidget()
     {
-        _settings.WidgetVisible = !_settings.WidgetVisible;
+        if (_widget is { IsVisible: true })
+        {
+            HideWidget();
+            return;
+        }
+        _settings.WidgetVisible = true;
         _settings.Save();
         ApplyWidget();
     }

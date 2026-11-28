@@ -272,16 +272,22 @@ public sealed class SensorWidget : Window
         yield return ("All in one row", 0);
     }
 
-    /// <summary>Closing it (Alt+F4) hides it, as the menu's "Hide widget" does.</summary>
+    /// <summary>
+    /// A close request from outside (Alt+F4, or Windows closing every window at shutdown or logoff) only hides the
+    /// widget for now. It must not be saved as hidden: a shutdown did that once, and after the reboot the widget never
+    /// came back (1.1.1). Only the menu's "Hide widget" (and Widget Icons, and the tray menu) keep it hidden.
+    /// </summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (!e.IsProgrammatic)
         {
             e.Cancel = true;
-            _actions.Hide();
+            CloseRequested();
         }
         base.OnClosing(e);
     }
+
+    internal void CloseRequested() => Hide();
 }
 
 /// <summary>Where the widget may be: the arithmetic, apart from the window so it can be tested without screens.</summary>

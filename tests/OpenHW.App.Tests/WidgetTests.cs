@@ -139,4 +139,27 @@ public sealed class WidgetTests
         Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(Path.Combine(Path.GetTempPath(), "openhw-widget-icons.png"));
         Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").StartsWith("CPU temperature", StringComparison.Ordinal));
     }
+
+    // Windows closes every window at shutdown or logoff: that hid the widget and saved it hidden, so after a reboot it
+    // never came back (1.1.0). A close request now hides it for this run only; the menu's "Hide widget" still saves.
+    [AvaloniaFact]
+    public void AShutdownsCloseRequestDoesNotSaveTheWidgetHidden()
+    {
+        Isolate();
+        var settings = AppSettings.Load();
+        settings.WidgetIcons.Add(new WidgetSensor { SensorId = "s0" });
+        settings.Save();
+        var hidden = 0;
+        var widget = new SensorWidget(settings, new WidgetActions(() => { }, () => { }, () => hidden++));
+        widget.ShowAtSavedPlace();
+        Dispatcher.UIThread.RunJobs();
+
+        widget.CloseRequested();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(widget.IsVisible);
+        Assert.Equal(0, hidden);
+        var reloaded = AppSettings.Load();
+        Assert.True(reloaded.WidgetVisible);
+        Assert.Equal("s0", Assert.Single(reloaded.WidgetIcons).SensorId);
+    }
 }

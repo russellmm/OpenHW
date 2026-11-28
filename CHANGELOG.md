@@ -4,6 +4,13 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.1 — 2026-11-28 — the widget comes back after a reboot
+
+- Shutting down or logging off closes every window, and the widget took that as "Hide widget" and saved it hidden.
+  After the reboot it stayed hidden (its tiles were all still saved). A close request (shutdown, logoff, Alt+F4) now
+  only hides it for that run. Only the widget's own "Hide widget", the Widget Icons checkbox or the tray menu keep it
+  hidden. The tray menu's Show/Hide Widget follows what's on screen.
+
 ## 1.1.0 — 2026-11-27 — desktop widget (OpenFan's overlay, on Windows and Linux)
 
 - **Widget Icons** (File menu and tray menu): a floating desktop widget of colored sensor tiles, with OpenFan's
