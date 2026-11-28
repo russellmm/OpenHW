@@ -80,6 +80,8 @@ public sealed class SensorWidget : Window
         var area = Screens.Primary?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
         var saved = _settings.WidgetX is int x && _settings.WidgetY is int y ? new PixelPoint(x, y) : new PixelPoint(area.X + 24, area.Y + 60);
         _wanted = Clamp(saved);
+        HiddenForRun = false;
+        WidgetLog.Write($"show at {_wanted.Value} (saved {saved}); screens: {string.Join(", ", Screens.All.Select(s => s.Bounds))}");
         _restoreAttempts = 0;
         Position = _wanted.Value;
         if (!IsVisible) Show();
@@ -279,6 +281,7 @@ public sealed class SensorWidget : Window
     /// </summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        WidgetLog.Write($"close request: {e.CloseReason}, programmatic {e.IsProgrammatic}");
         if (!e.IsProgrammatic)
         {
             e.Cancel = true;
@@ -287,7 +290,20 @@ public sealed class SensorWidget : Window
         base.OnClosing(e);
     }
 
-    internal void CloseRequested() => Hide();
+    internal void CloseRequested()
+    {
+        HiddenForRun = true;
+        Hide();
+    }
+
+    /// <summary>Hidden by a close request (Alt+F4, shutdown): stays hidden this run even though it's set to show.</summary>
+    public bool HiddenForRun { get; private set; }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        WidgetLog.Write("closed (window destroyed)");
+        base.OnClosed(e);
+    }
 }
 
 /// <summary>Where the widget may be: the arithmetic, apart from the window so it can be tested without screens.</summary>

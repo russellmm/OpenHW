@@ -161,5 +161,12 @@ public sealed class WidgetTests
         var reloaded = AppSettings.Load();
         Assert.True(reloaded.WidgetVisible);
         Assert.Equal("s0", Assert.Single(reloaded.WidgetIcons).SensorId);
+        Assert.True(widget.HiddenForRun); // the app's poll leaves it hidden for this run
+
+        widget.ShowAtSavedPlace(); // "Show Widget" in the tray menu, or the next start
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(widget.IsVisible);
+        Assert.False(widget.HiddenForRun);
+        Assert.Contains("show at", File.ReadAllText(WidgetLog.FilePath)); // 1.1.2: the widget's life is logged
     }
 }

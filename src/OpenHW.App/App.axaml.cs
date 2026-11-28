@@ -89,6 +89,7 @@ public sealed class App : Application
             _window.ApplyDisplay(_settings);
             RemapRenumbered(); // before the tray icons are built
             if (!Program.StartInTray) _window.Show(); // started at login with --tray: icons only until asked
+            WidgetLog.Write($"OpenHW {typeof(App).Assembly.GetName().Version} started{(Program.StartInTray ? " --tray" : "")}; widget {(_settings.WidgetVisible ? "on" : "off")}, {_settings.WidgetIcons.Count} tiles");
             ApplyWidget(); // the desktop widget shows with --tray too: it's part of the desktop, like the icons
             if (Program.Instance is { } instance) instance.ShowRequested += () => Dispatcher.UIThread.Post(ShowWindow);
 
@@ -377,13 +378,38 @@ public sealed class App : Application
         }
         if (_widget is null)
         {
-            _widget = new SensorWidget(_settings, new WidgetActions(ShowWindow, ShowWidgetIcons, HideWidget));
+            WidgetLog.Write($"create ({_settings.WidgetIcons.Count} tiles)");
+            var widget = _widget = new SensorWidget(_settings, new WidgetActions(ShowWindow, ShowWidgetIcons, HideWidget));
             // The tray menu's label is read on the D-Bus thread, where the window can't be asked: keep a copy.
-            _widget.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) _widgetShown = _widget.IsVisible; };
+            widget.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != Visual.IsVisibleProperty) return;
+                _widgetShown = widget.IsVisible;
+                WidgetLog.Write(widget.IsVisible ? "visible" : "hidden");
+            };
+            // A destroyed window can't be shown again: the next poll makes a new one (EnsureWidget).
+            widget.Closed += (_, _) => { if (_widget == widget) _widget = null; _widgetShown = false; };
         }
         else _widget.ApplySettings();
         if (!_widget.IsVisible) _widget.ShowAtSavedPlace();
         UpdateTray(); // pins the widget's sensors and fills its tiles
+    }
+
+    /// <summary>
+    /// Every poll: the widget should be on screen (set to show, has tiles, not closed for this run) but isn't — put it
+    /// back. After a reboot it was once missing from the start (1.1.1); this covers whatever removed it, and the log says what.
+    /// </summary>
+    private void EnsureWidget()
+    {
+        if (_exiting || !_settings.WidgetVisible || _settings.WidgetIcons.Count == 0) return;
+        if (_widget is { IsVisible: true } or { HiddenForRun: true }) return;
+        WidgetLog.Write(_widget is null ? "missing: creating it again" : "not on screen: showing it again");
+        try { ApplyWidget(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            WidgetLog.Write($"could not show it: {ex.GetType().Name}: {ex.Message}");
+            _widget = null; // a fresh window next poll
+        }
     }
 
     private void HideWidget()
@@ -525,6 +551,7 @@ public sealed class App : Application
             foreach (var graph in _graphs.Values) graph.Refresh();
             _alertsWindow?.Refresh();
             foreach (var dialog in _alertDialogs.Values) dialog.Refresh();
+            EnsureWidget();
             UpdateTray();
         });
     }

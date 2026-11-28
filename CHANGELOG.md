@@ -4,6 +4,16 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.2 — 2026-11-28 — the widget puts itself back if it's missing
+
+- After a reboot the widget could be missing even though it was set to show: OpenHW starting at login never had a
+  widget window, while starting it by hand worked. Every poll (2 s) now checks that the widget is on screen when it
+  should be, and creates or shows it again if not. A widget hidden by Alt+F4 or a shutdown stays hidden for that run,
+  as in 1.1.1.
+- The widget's life (OpenHW start, created, shown where, hidden, close requests and their reason, window destroyed,
+  put back) is logged to `widget.log` in OpenHW's settings folder (`%APPDATA%\openhw` on Windows,
+  `~/.config/openhw` on Linux), so the cause can be seen if it happens again.
+
 ## 1.1.1 — 2026-11-28 — the widget comes back after a reboot
 
 - Shutting down or logging off closes every window, and the widget took that as "Hide widget" and saved it hidden.
