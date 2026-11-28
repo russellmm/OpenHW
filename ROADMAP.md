@@ -233,6 +233,9 @@ when firmware clamps or rejects the value. Nothing a client sends may become a p
       `nvidia-power-limit.service` (helper `cpupptboot` / `gpupowerboot`).
 - [x] **Settings window** — poll interval, start at login (`--tray`), tray icons (sensor + colour, no limit since 0.20.2),
       single instance.
+- [x] **Desktop widget** (1.1.0; 1.1.1 kept it visible across a reboot) — OpenFan's overlay with its layout, Linux and
+      Windows: File → Widget Icons…, row menu Add to widget, sizes XSmall–Huge, tiles per row, opacity, on top, lock,
+      rename tiles. See README "Desktop widget". Left: try it on native Linux/GNOME (confirmed on Windows 2026-11-27).
 - [x] **Power modes** — switch power-profiles-daemon's profile from the footer and tray, and lift the base-clock
       cap left after power-saver (helper `cpufreqrestore`). See README "Power modes and CPU frequency caps".
 - [x] **CPU maximum frequency** — all-core and per-core `scaling_max_freq` caps (helper `cpufreqmax`), with

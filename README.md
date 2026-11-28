@@ -1,6 +1,7 @@
 # OpenHW
 
-HWiNFO64-style hardware monitor for Ubuntu (GNOME): a sensor status window plus per-sensor tray icons.
+HWiNFO64-style hardware monitor for Ubuntu (GNOME) and Windows 11: a sensor status window, per-sensor tray icons and
+a floating desktop widget of sensor tiles.
 Design references are in [`reference/`](reference/) (HWiNFO64 v8.54 captures).
 
 Built with Avalonia 11 / .NET 8. Self-contained: the sensor code started as a copy of openfan-linux's read paths and
@@ -73,6 +74,29 @@ Every sensor row's tooltip in the main window also starts with what the reading 
 
 `Tmds.DBus.Protocol`'s `MessageWriter` is a `ref struct`: any helper that writes to it must take it by `ref`,
 or its output is silently lost and the bus disconnects the app for sending a malformed reply.
+
+## Desktop widget
+
+OpenFan's desktop overlay, brought into OpenHW (1.1.0) with the same layout, on Linux and Windows alike
+(`src/OpenHW.App/Widget/SensorWidget.cs`). It is a borderless panel of colored tiles, one per chosen sensor, each with
+its name on top and the value below. The text color is picked from the tile color so it stays readable.
+- **File → Widget Icons…** (also in the tray menu, the widget's own right-click menu and a sensor's **Widget
+  settings…**): the tiles (sensor, color, order; click a name to rename the tile, clear it for the sensor's own name),
+  show/hide, **tiles per row** (1 … n, or all in one row), **size** (XSmall / Small / **Normal** / Large / Huge,
+  OpenFan's scales of a 132 × 58 tile), opacity (30–100 %), names on or off, **always on top** and **lock position**.
+  The same searchable sensor list as Tray Icons; Enter, double-click or **Add to widget** adds a sensor. Colors are
+  the presets plus your custom colors from Tray Icons.
+- A sensor row's **Add to widget** / **Remove from widget** does the same from the main window.
+- On the desktop: drag the widget anywhere (unless locked). Right-click for tiles per row, size, opacity, names,
+  always on top, lock, **Reset position (top-left)**, Show Sensors and **Hide widget**. Double-click opens the sensor
+  window. It never takes the focus and has no taskbar button.
+- It reopens where you left it (`WidgetX/Y` in settings), pulled back onto a monitor that still exists. On GNOME it
+  re-applies that place a few times after appearing, because GNOME moves borderless windows after mapping them.
+  Shutdown, logout or Alt+F4 only hide it until the next start (1.1.1). Only **Hide widget**, the Widget Icons
+  checkbox or the tray menu's **Show/Hide Widget** keep it hidden.
+- Values follow OpenFan's rules: whole numbers for W, temperatures, RPM and %, at most one decimal otherwise, "—" with
+  no reading. The widget's sensors stay live while their groups are collapsed or the window is hidden. Hovering a tile
+  shows the reading with min / max / average.
 
 ## Settings and tray icons
 
@@ -153,7 +177,7 @@ PAGE is never changed. `tools/smbus-probe/` holds the one-time, read-only script
 
 ## Menu and shortcuts
 
-The main window has a menu bar — **File** (Hide Window Ctrl+W, Start/Stop Logging…, Alerts…, Tray Icons…,
+The main window has a menu bar — **File** (Hide Window Ctrl+W, Start/Stop Logging…, Alerts…, Tray Icons…, Widget Icons…,
 Hardware Check…, BMC Status & Event Log…, BIOS Setup…, BIOS Settings from the BMC…, Sensor Settings…, Settings…,
 Exit Ctrl+Q), **View** (Expand All Ctrl+E, Collapse All Ctrl+Shift+E, Show Hidden Sensors, Unhide All
 Sensors, Layout Settings…, Reset Min/Max/Average Ctrl+R), **Power** (the power profiles, CPU Frequency… Ctrl+F,
@@ -178,6 +202,7 @@ Right-clicking a sensor row opens HWiNFO's sensor menu, item for item:
 - **Show Graph** — a live window per sensor with its last 30 minutes (OpenHW keeps that history for every sensor it
   reads; unread stretches are gaps) and Current/Min/Max/Average.
 - **Add to tray / Remove from tray**, **Tray icon settings…**.
+- **Add to widget / Remove from widget**, **Widget settings…** — the desktop widget (see Desktop widget).
 - **Disable / Enable monitoring** (Del / Ins) — the sensor isn't read and its values go blank (a tray icon or open
   graph keeps its own sensor live).
 - **Rename** (F2) — your name everywhere the sensor appears; the tooltip keeps the original.

@@ -21,6 +21,7 @@ further down are kept, with what changed marked. Commits: 41db191 (phases 0–1)
 | Area | Windows status | How |
 |---|---|---|
 | Window, layout, graphs, Customize, logging, alerts, single instance, start at login | **done** | Avalonia as is; `%APPDATA%\openhw`; named pipe; `HKCU\…\Run`; balloon/toast alerts |
+| Desktop widget | **done** (1.1.0, owner-confirmed: on top, opacity; 1.1.1 survives reboot) | `Widget/SensorWidget.cs`, shared with Linux |
 | Tray icons | **done** (on screen; digits fill the 24 px tile; positions kept, uID from the sensor) | `Win32TrayIcon` (Shell_NotifyIcon v4), `TrayIconRenderer.DrawTall` |
 | System: memory, page file, per-core clocks/usage, C-states | **done** | `WindowsSystemEngine` (PDH, GetPerformanceInfo) |
 | NVIDIA GPUs (all rows) | **done** | NVML in the app (`nvml.dll`) |
