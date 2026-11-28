@@ -386,56 +386,24 @@ public sealed class App : Application
                 _widgetShown = widget.IsVisible;
                 WidgetLog.Write(widget.IsVisible ? "visible" : "hidden");
             };
-            // Destroyed by something other than OpenHW's exit: make a new one (a few times a run at most).
-            widget.Closed += (_, _) =>
-            {
-                if (_widget == widget) _widget = null;
-                _widgetShown = false;
-                if (!_exiting && _widgetRecreations++ < 3) Dispatcher.UIThread.Post(() => ShowWidgetIfWanted("window destroyed"));
-            };
+            widget.Closed += (_, _) => { if (_widget == widget) _widget = null; _widgetShown = false; };
         }
         else _widget.ApplySettings();
         if (!_widget.IsVisible) _widget.ShowAtSavedPlace();
         UpdateTray(); // pins the widget's sensors and fills its tiles
     }
 
-    private int _widgetRecreations;
-
-    /// <summary>How long OpenHW waits at login (<c>--tray</c>) before showing the widget.</summary>
-    internal static readonly TimeSpan WidgetLoginDelay = TimeSpan.FromSeconds(10);
-
     /// <summary>
-    /// Shows the widget at start, as settings.json says (WidgetVisible). Started at login (<c>--tray</c>), it waits
-    /// <see cref="WidgetLoginDelay"/> first: after a reboot, the widget created the moment OpenHW started at login was
-    /// missing (1.1.1), while the displays and GPU drivers were still coming up. When monitors are added, removed or
-    /// changed later, a widget that should be showing is shown again. There is no polling.
+    /// Shows the widget at start when settings.json says so (WidgetVisible, with tiles); --tray (login) included. The
+    /// login delay, display-change and recreate handlers of 1.1.2–1.1.3 are gone: the widget was never missing at login.
+    /// The OpenHW the owner configured it in had been started from Claude's shell, whose %APPDATA% writes Windows
+    /// redirects into Claude's MSIX package, so the real settings.json never had the tiles.
     /// </summary>
     private void StartWidget()
     {
         WidgetLog.Write($"OpenHW {typeof(App).Assembly.GetName().Version} started{(Program.StartInTray ? " --tray" : "")}; " +
-                        $"widget {(_settings.WidgetVisible ? "on" : "off")}, {_settings.WidgetIcons.Count} tiles");
-        if (_window?.Screens is { } screens) screens.Changed += (_, _) => Dispatcher.UIThread.Post(() => ShowWidgetIfWanted("displays changed"));
-        if (!Program.StartInTray)
-        {
-            ApplyWidget();
-            return;
-        }
-        WidgetLog.Write($"login start: showing the widget in {WidgetLoginDelay.TotalSeconds:0} s");
-        DispatcherTimer.RunOnce(() => ShowWidgetIfWanted("login delay over"), WidgetLoginDelay);
-    }
-
-    /// <summary>Shows the widget if settings.json says it should be on screen and it isn't (and wasn't closed this run).</summary>
-    private void ShowWidgetIfWanted(string why)
-    {
-        if (_exiting || !_settings.WidgetVisible || _settings.WidgetIcons.Count == 0) return;
-        if (_widget is { IsVisible: true } or { HiddenForRun: true }) return;
-        WidgetLog.Write($"{why}: {(_widget is null ? "creating" : "showing")} the widget");
-        try { ApplyWidget(); }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            WidgetLog.Write($"could not show it: {ex.GetType().Name}: {ex.Message}");
-            _widget = null; // a fresh window next poll
-        }
+                        $"settings {AppSettings.ConfigDir}; widget {(_settings.WidgetVisible ? "on" : "off")}, {_settings.WidgetIcons.Count} tiles");
+        ApplyWidget();
     }
 
     private void HideWidget()

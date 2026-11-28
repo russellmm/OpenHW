@@ -4,6 +4,16 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.4 — 2026-11-28 — the widget's real cause found; 1.1.2–1.1.3 workarounds removed
+
+- The widget was never failing at login. The OpenHW the widget was set up in had been started from Claude's shell
+  (after each build). The Claude desktop app is an MSIX package, so Windows redirected that OpenHW's `%APPDATA%` writes
+  into Claude's private package folder (`…\Packages\Claude_…\LocalCache\Roaming\openhw`). The OpenHW started at
+  login read the real `%APPDATA%\openhw\settings.json`, which never had the tiles. The owner's widget settings were
+  moved into the real file, and OpenHW is now started through Explorer.
+- Removed: 1.1.3's 10 s login delay and the display-change and recreate handlers. The widget shows at start when
+  `WidgetVisible` says so, as in 1.1.0. Kept: `widget.log`, which now also records the settings folder in use.
+
 ## 1.1.3 — 2026-11-28 — the widget waits for the desktop at login; no polling
 
 - 1.1.2's check every poll is gone (owner: poor practice). Whether the widget is shown is the `WidgetVisible` setting
