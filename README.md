@@ -10,13 +10,13 @@ openfan-linux being installed, and now replaces it.
 
 ## Download
 
-Ready-built packages are on the [Releases page](https://github.com/russellmm/OpenHW/releases/latest). The current
-release is [1.1.1](https://github.com/russellmm/OpenHW/releases/tag/v1.1.1):
+Ready-built packages from the [latest release](https://github.com/russellmm/OpenHW/releases/latest). These links
+always download the newest version; its number and changes are on the release page and in [CHANGELOG.md](CHANGELOG.md).
 
 | System | Download | Install |
 |---|---|---|
-| Ubuntu (GNOME), x64 | [openhw_1.1.1_amd64.deb](https://github.com/russellmm/OpenHW/releases/download/v1.1.1/openhw_1.1.1_amd64.deb) | `sudo apt install ./openhw_1.1.1_amd64.deb` |
-| Windows 11, x64 | [openhw_1.1.1_win-x64.zip](https://github.com/russellmm/OpenHW/releases/download/v1.1.1/openhw_1.1.1_win-x64.zip) | Unzip to a folder and run `openhw.exe` |
+| Ubuntu (GNOME), x64 | [openhw_amd64.deb](https://github.com/russellmm/OpenHW/releases/latest/download/openhw_amd64.deb) | `sudo apt install ./openhw_amd64.deb` |
+| Windows 11, x64 | [openhw_win-x64.zip](https://github.com/russellmm/OpenHW/releases/latest/download/openhw_win-x64.zip) | Unzip to a folder and run `openhw.exe` |
 
 On Windows, the readings and controls that need the OpenHW Helper service (BMC, Super I/O, fans, power limits) need
 two more steps:
