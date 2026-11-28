@@ -8,9 +8,28 @@ Built with Avalonia 11 / .NET 8. Self-contained: the sensor code started as a co
 its fan control is ported from OpenFan's (owner: "OpenFan is our code"), but it all lives here — OpenHW never depends on
 openfan-linux being installed, and now replaces it.
 
+## Download
+
+Ready-built packages are on the [Releases page](https://github.com/russellmm/OpenHW/releases/latest). The current
+release is [1.1.1](https://github.com/russellmm/OpenHW/releases/tag/v1.1.1):
+
+| System | Download | Install |
+|---|---|---|
+| Ubuntu (GNOME), x64 | [openhw_1.1.1_amd64.deb](https://github.com/russellmm/OpenHW/releases/download/v1.1.1/openhw_1.1.1_amd64.deb) | `sudo apt install ./openhw_1.1.1_amd64.deb` |
+| Windows 11, x64 | [openhw_1.1.1_win-x64.zip](https://github.com/russellmm/OpenHW/releases/download/v1.1.1/openhw_1.1.1_win-x64.zip) | Unzip to a folder and run `openhw.exe` |
+
+On Windows, the readings and controls that need the OpenHW Helper service (BMC, Super I/O, fans, power limits) need
+two more steps:
+1. Install [PawnIO](https://pawnio.eu/).
+2. Run `openhw-helper.exe --install` once from an elevated prompt in that folder. This registers the service from
+   where the exe is.
+
+To update, stop the OpenHW Helper service and OpenHW, replace the files, then start them again. More details are in
+[docs/windows-port.md](docs/windows-port.md).
+
 ## Install
 
-As a Debian package (app and root helper together, system-wide):
+As a Debian package (app and root helper together, system-wide), from a download above or built from source:
 
 ```bash
 packaging/build-deb.sh                                   # builds dist/openhw_<version>_amd64.deb, no root
