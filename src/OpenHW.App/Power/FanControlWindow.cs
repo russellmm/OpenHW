@@ -52,10 +52,10 @@ public sealed class FanControlWindow : Window
         string.Join("   ", HeaderReadings(rpms, reading).Select(h => $"{h.Name} {h.Rpm} RPM"));
 
     /// <summary>
-    /// Fills the header line: name and number at the line's size, "RPM" smaller (owner, 1.1.6). Non-breaking spaces
-    /// inside each reading, so a narrow card wraps between headers, never inside "CPU_OPT 840 RPM".
+    /// Fills the header line: name and number at the line's size, "RPM" smaller (owner, 1.1.6). The line never wraps
+    /// (1.1.7: it sits in a shrink-to-fit Viewbox); non-breaking spaces keep each reading together regardless.
     /// </summary>
-    private static void ShowHeaderRpms(TextBlock line, IReadOnlyList<(string Name, string Rpm)> headers)
+    internal static void ShowHeaderRpms(TextBlock line, IReadOnlyList<(string Name, string Rpm)> headers)
     {
         line.Inlines ??= [];
         line.Inlines.Clear();
@@ -592,7 +592,10 @@ public sealed class FanControlWindow : Window
         private readonly Control0 _c;
         private readonly TextBlock _value = new() { FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = ValueText };
         // Each header's RPM on a zone that drives several (CPU_FAN and CPU_OPT): smaller than the duty, so both fit the card.
-        private readonly TextBlock _headers = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = ValueText, TextWrapping = TextWrapping.Wrap };
+        private readonly TextBlock _headers = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = ValueText };
+        // One line always (owner): 13 pt, and if two 4-digit readings are still too wide for the card in the font
+        // Windows or GNOME uses, the line is scaled down to fit rather than wrapped.
+        private readonly Viewbox _headersFit = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left };
         private readonly TextBlock _note = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, MaxWidth = 270, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _apply;
         public readonly Border Root;
@@ -686,7 +689,8 @@ public sealed class FanControlWindow : Window
             body.Children.Add(check);
             body.Children.Add(mode);
             body.Children.Add(_value);
-            body.Children.Add(_headers);
+            _headersFit.Child = _headers;
+            body.Children.Add(_headersFit);
             body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _note, _apply } });
             Root = Card(body);
             Update();
@@ -698,6 +702,7 @@ public sealed class FanControlWindow : Window
             var reading = (Func<string, double?>)(id => w._hub.Get(id).Current);
             var rpmText = RpmText(_c.Rpms, reading);
             ShowHeaderRpms(_headers, HeaderReadings(_c.Rpms, reading));
+            _headersFit.IsVisible = _headers.IsVisible;
             var store = w._runner.Store;
             var assigned = store.AssignedTo(_c.Id);
             var state = w._runner.State(_c.Id);

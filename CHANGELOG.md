@@ -4,6 +4,12 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.7 — 2026-11-28 — CPU_FAN and CPU_OPT always on one line
+
+- With four-digit speeds on both fans ("CPU_FAN 2,760 RPM   CPU_OPT 3,000 RPM"), the line wrapped onto two. It is
+  now 13 pt and never wraps: if the readings are still too wide for the card, the line is scaled down to fit.
+  Checked with both fans at 9,999 RPM and an oversized font.
+
 ## 1.1.6 — 2026-11-28 — the CPU_FAN / CPU_OPT readings fit the card
 
 - 1.1.5 put "CPU_FAN 480 RPM   CPU_OPT 840 RPM" on a second line at the duty's 18 pt size, which ran off the card.
