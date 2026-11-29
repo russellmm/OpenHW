@@ -31,7 +31,34 @@ public sealed class FanControlWindow : Window
     private static readonly IBrush ValueText = new SolidColorBrush(Color.Parse("#F2F2F2"));
 
     /// <param name="Title">The user's name for the fan, else <paramref name="Original"/>.</param>
-    private sealed record Control0(string Id, string Title, string Original, string Group, string? RpmId, FanZoneStatus? Zone, GpuFanStatus? Gpu);
+    /// <param name="Rpms">The tach sensors this control drives: one per fan header (a BMC zone can drive several,
+    /// e.g. Zone1 = CPU_FAN and CPU_OPT, whose fans run at different RPMs for the same duty). Name is null for a single one.</param>
+    private sealed record Control0(string Id, string Title, string Original, string Group, IReadOnlyList<(string? Name, string Id)> Rpms, FanZoneStatus? Zone, GpuFanStatus? Gpu);
+
+    /// <summary>
+    /// The fan headers a BMC zone drives, from the firmware's zone label: "Zone1(CPU_FAN &amp; CPU_OPT)" → CPU_FAN, CPU_OPT.
+    /// A label without a list falls back to the zone's own sensor.
+    /// </summary>
+    /// <summary>
+    /// The RPM part of a card's value line: "     480 RPM" for one fan; for a zone driving several headers, each on
+    /// its own line under the duty, "CPU_FAN 480 RPM   CPU_OPT 840 RPM". Headers with no reading are left out.
+    /// </summary>
+    internal static string RpmText(IReadOnlyList<(string? Name, string Id)> rpms, Func<string, double?> reading)
+    {
+        static string Rpm(double v) => $"{v.ToString("N0", CultureInfo.CurrentCulture)} RPM";
+        if (rpms is [(null, var single)]) return reading(single) is { } x ? "     " + Rpm(x) : "";
+        var parts = rpms.Select(r => reading(r.Id) is { } v ? $"{r.Name} {Rpm(v)}" : null).OfType<string>().ToList();
+        return parts.Count == 0 ? "" : "\n" + string.Join("   ", parts);
+    }
+
+    internal static IReadOnlyList<string> ZoneHeaders(string label, string name)
+    {
+        var open = label.IndexOf('(');
+        var close = label.LastIndexOf(')');
+        if (open < 0 || close <= open + 1) return [name];
+        var headers = label[(open + 1)..close].Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return headers.Length == 0 ? [name] : headers;
+    }
 
     private readonly Sensors.SensorHub _hub;
     private readonly FanClient _client;
@@ -471,12 +498,16 @@ public sealed class FanControlWindow : Window
         foreach (var z in _bmc?.Zones ?? [])
         {
             var original = z.Name == "CPU_FAN" ? "CPU_FAN / CPU_OPT" : z.Name;
-            list.Add(new(z.Id, Name(z.Id, original), original, "ASUS BMC · " + z.Label, z.RpmSensorId, z, null));
+            var headers = ZoneHeaders(z.Label, z.Name);
+            IReadOnlyList<(string?, string)> rpms = headers.Count > 1
+                ? headers.Select(h => ((string?)h, BmcEngine.IdPrefix + h)).ToList()
+                : [(null, z.RpmSensorId)];
+            list.Add(new(z.Id, Name(z.Id, original), original, "ASUS BMC · " + z.Label, rpms, z, null));
         }
         foreach (var g in _gpu?.Fans ?? [])
         {
             var original = $"{ShortGpu(g.Card)} {ShortPci(g.Pci)} Fan {g.Fan}";
-            list.Add(new(g.Id, Name(g.Id, original), original, $"{g.Card} {ShortPci(g.Pci)}", g.Id.Replace(":fan:", ":tach:"), null, g));
+            list.Add(new(g.Id, Name(g.Id, original), original, $"{g.Card} {ShortPci(g.Pci)}", [(null, g.Id.Replace(":fan:", ":tach:"))], null, g));
         }
         var order = _runner.Store.Ordered(list.Select(c => c.Id));
         return list.OrderBy(c => order.IndexOf(c.Id)).ToList();
@@ -617,8 +648,7 @@ public sealed class FanControlWindow : Window
         {
             var w = _w;
             var reading = (Func<string, double?>)(id => w._hub.Get(id).Current);
-            var rpm = _c.RpmId is { } r ? reading(r) : null;
-            var rpmText = rpm is { } x ? $"     {x.ToString("N0", CultureInfo.CurrentCulture)} RPM" : "";
+            var rpmText = RpmText(_c.Rpms, reading);
             var store = w._runner.Store;
             var assigned = store.AssignedTo(_c.Id);
             var state = w._runner.State(_c.Id);
@@ -1158,7 +1188,7 @@ public sealed class FanControlWindow : Window
     public IReadOnlyList<string> LiveSensorIds()
     {
         var library = _runner.Store.Library;
-        return Controls().SelectMany(c => c.RpmId is { } r ? new[] { r, c.Id } : [c.Id])
+        return Controls().SelectMany(c => c.Rpms.Select(r => r.Id).Append(c.Id))
             .Concat(library.Values.SelectMany(c => FanCurveMath.Sensors(c, library)))
             .Concat(_runner.BmcSensors().Select(x => BmcEngine.IdPrefix + x.Name)).Distinct().ToList();
     }

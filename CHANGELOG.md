@@ -4,6 +4,13 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.5 — 2026-11-28 — Fan Control shows CPU_FAN and CPU_OPT separately
+
+- A BMC zone that drives more than one header shows each header's RPM on its own line under the duty. Zone1 drives
+  CPU_FAN and CPU_OPT with one curve, but they are separate connectors and their fans run at different speeds:
+  "CPU_FAN 480 RPM   CPU_OPT 840 RPM". The headers come from the BMC's own zone label ("Zone1(CPU_FAN & CPU_OPT)");
+  a header reading nothing (no fan connected) is left out. Both readings stay live while Fan Control is open.
+
 ## 1.1.4 — 2026-11-28 — the widget's real cause found; 1.1.2–1.1.3 workarounds removed
 
 - The widget was never failing at login. The OpenHW the widget was set up in had been started from Claude's shell
