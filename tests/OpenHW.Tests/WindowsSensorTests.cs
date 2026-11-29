@@ -214,6 +214,58 @@ public sealed class WindowsSensorTests
         Assert.Empty(new WindowsDimmInventory(() => throw new IOException("openhw-helper: err unknown command")).Discover());
     }
 
+    // 2026-11-28: after the cards moved to other slots, Windows restarted a display adapter and the app crashed reading
+    // NVML through the old handle. A change closes NVML at once; the rows stay but read nothing until 10 s of quiet;
+    // then a new engine (NVML opened again) reads.
+    [Fact]
+    public void GpuEngineReopensAfterADisplayAdapterChange()
+    {
+        long changes = 0, now = 1000;
+        var made = new List<CountingGpu>();
+        using var gpus = new WindowsGpuExtras(() => { var e = new CountingGpu(); made.Add(e); return e; }, () => changes, () => now) { LookUp = _ => null };
+        Assert.Single(gpus.Discover());
+        var readings = new Dictionary<string, double?>();
+        gpus.ReadInto(readings, null);
+        Assert.Equal(1, made[0].Reads);
+
+        changes++; // the adapter restarts
+        readings.Clear();
+        gpus.ReadInto(readings, null);
+        Assert.True(made[0].Disposed);
+        Assert.Empty(readings);
+        Assert.True(gpus.Settling);
+        Assert.Single(gpus.Discover()); // the row stays (no inventory churn)
+
+        now += 6000; changes++; // a second change while settling restarts the wait
+        gpus.ReadInto(readings, null);
+        now += 6000;
+        gpus.ReadInto(readings, null);
+        Assert.Single(made); // still closed: only 6 s of quiet
+        Assert.Empty(readings);
+
+        now += 5000;
+        gpus.ReadInto(readings, null);
+        Assert.Equal(2, made.Count);
+        Assert.Equal(1, gpus.Reopens);
+        Assert.Equal(1, made[1].Reads);
+        Assert.Equal(41.0, readings["fake:gpu0:temp"]);
+        Assert.False(gpus.Settling);
+
+        if (OperatingSystem.IsWindows()) Assert.True(DisplayAdapterWatch.Start()); // Windows accepts the PnP registration
+    }
+
+    private sealed class CountingGpu : ISensorEngine
+    {
+        public int Reads;
+        public bool Disposed;
+        public string Name => "nvidia";
+        public bool Available => true;
+        public IReadOnlyList<HardwareItem> Discover() =>
+            [new HardwareItem { Id = "fake:gpu0:temp", Name = "GPU Core", Kind = HardwareKind.Temperature, Backend = "fake", Group = "GPU", CanSet = false }];
+        public void ReadInto(IDictionary<string, double?> readings, IReadOnlySet<string>? requested) { Reads++; readings["fake:gpu0:temp"] = 41.0; }
+        public void Dispose() => Disposed = true;
+    }
+
     private sealed class NoSmart : INvmeSmartReader
     {
         public byte[] Read(string controller, string identity) => throw new IOException("none");

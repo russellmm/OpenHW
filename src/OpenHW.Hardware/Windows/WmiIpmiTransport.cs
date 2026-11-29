@@ -41,6 +41,11 @@ public sealed class WmiIpmiTransport : IIpmiTransport
             reason = "IPMI through WMI needs Administrator (the OpenHW Helper service).";
             return null;
         }
+        catch (System.Runtime.InteropServices.COMException ex) // WMI not running (yet, or any more)
+        {
+            reason = $"IPMI through WMI: {ex.Message.Trim()}";
+            return null;
+        }
     }
 
     /// <summary>
@@ -95,7 +100,11 @@ public sealed class WmiIpmiTransport : IIpmiTransport
                 var size = Convert.ToUInt32(output["ResponseDataSize"]);
                 return Reply(code, response, size);
             }
-            catch (ManagementException ex)
+            // WMI going away (Windows shutting down, winmgmt restarting) fails with COM errors, not ManagementException:
+            // RPC_E_DISCONNECTED, "RPC server unavailable", a released COM object. Every caller handles IOException;
+            // anything else escaped the BMC reader's thread or the fan watchdog and ended the service at shutdown.
+            catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException
+                                           or System.Runtime.InteropServices.InvalidComObjectException or UnauthorizedAccessException)
             {
                 throw new IOException($"IPMI 0x{netFn:x2}/0x{command:x2} through WMI: {ex.Message.Trim()}", ex);
             }

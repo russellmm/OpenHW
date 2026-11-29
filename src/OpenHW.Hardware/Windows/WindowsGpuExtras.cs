@@ -13,12 +13,31 @@ namespace OpenHW.Hardware.Windows;
 /// to the card through its adapter LUID's PCI bus). Rows use "nvml:&lt;uuid&gt;:win:…" ids; the NVML engine itself, shared
 /// with Linux, is unchanged.
 /// </summary>
+/// <remarks>
+/// NVML is closed and opened again (a new engine from <c>create</c>) when the cards' handles may have gone stale: a
+/// display adapter arrived or left (<see cref="DisplayAdapterWatch"/>), a card's handle no longer matches its UUID, or
+/// NVML says a card is lost. Meanwhile the rows stay (last inventory) and read nothing, until the adapters have been
+/// quiet for <see cref="Settle"/>. A stale handle isn't an error NVML can report: reading one is an access violation,
+/// which ends the process.
+/// </remarks>
 [SupportedOSPlatform("windows")]
-public sealed partial class WindowsGpuExtras(ISensorEngine nvidia) : ISensorEngine
+public sealed partial class WindowsGpuExtras : ISensorEngine
 {
     private const string Engines = @"\GPU Engine(*)\Utilization Percentage";
     private const string Dedicated = @"\GPU Adapter Memory(*)\Dedicated Usage";
     private const string Shared = @"\GPU Adapter Memory(*)\Shared Usage";
+
+    /// <summary>How long the display adapters must be quiet before NVML is opened again.</summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
+
+    private readonly Func<ISensorEngine> _create;
+    private readonly Func<long> _adapterChanges;
+    private readonly Func<long> _now;
+    private readonly object _gate = new();
+    private ISensorEngine? _nvidia;
+    private long _seenChanges;
+    private long _closedAt = -1; // _now() when NVML was closed for a change; -1 = open
+    private IReadOnlyList<HardwareItem> _lastItems = [];
 
     private Pdh? _pdh;
     private readonly Dictionary<string, (nint Handle, uint Bus)> _cards = [];
@@ -26,15 +45,95 @@ public sealed partial class WindowsGpuExtras(ISensorEngine nvidia) : ISensorEngi
     // Engines seen per card ("VideoDecode:2" …), kept so a row doesn't vanish while no process uses that engine.
     private readonly Dictionary<string, SortedSet<string>> _engines = [];
 
-    public string Name => nvidia.Name;
-    public bool Available => nvidia.Available;
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> Children => nvidia.Children;
+    public WindowsGpuExtras(Func<ISensorEngine> create) : this(create, () => DisplayAdapterWatch.Changes, () => Environment.TickCount64) { }
+
+    /// <summary>For tests: the adapter-change count and the clock (ms) are given.</summary>
+    public WindowsGpuExtras(Func<ISensorEngine> create, Func<long> adapterChanges, Func<long> nowMs)
+    {
+        _create = create;
+        _adapterChanges = adapterChanges;
+        _now = nowMs;
+        _seenChanges = adapterChanges();
+        _nvidia = create();
+    }
+
+    /// <summary>Times NVML was closed and opened again (diagnostics, tests).</summary>
+    public int Reopens { get; private set; }
+
+    /// <summary>True while NVML is closed, waiting for the adapters to settle.</summary>
+    public bool Settling { get { lock (_gate) return _closedAt >= 0; } }
+
+    public string Name => "nvidia";
+    public bool Available { get { lock (_gate) return _nvidia?.Available ?? _lastItems.Count > 0; } }
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Children { get { lock (_gate) return _nvidia?.Children ?? new Dictionary<string, IReadOnlyList<string>>(); } }
 
     [GeneratedRegex(@"luid_0x([0-9a-f]{8})_0x([0-9a-f]{8})_phys_(\d+)(?:_eng_(\d+)_engtype_(.+))?$", RegexOptions.IgnoreCase)]
     private static partial Regex Instance();
 
+    /// <summary>Closes NVML (every handle with it) and forgets the cards; <see cref="Reopen"/> brings them back.</summary>
+    private void Close()
+    {
+        try { _nvidia?.Dispose(); } catch { /* shutting a confused NVML down is best effort */ }
+        _nvidia = null;
+        _cards.Clear();
+        _luidToUuid.Clear();
+        _closedAt = _now();
+    }
+
+    /// <summary>
+    /// Before any NVML call: close on a new adapter change (and wait for quiet), open again once settled. False while
+    /// closed, so nothing touches a card.
+    /// </summary>
+    private bool Ready()
+    {
+        var changes = _adapterChanges();
+        if (changes != _seenChanges)
+        {
+            _seenChanges = changes;
+            Console.Error.WriteLine("openhw: GPUs: a display adapter changed; NVML closed until the adapters settle");
+            Close();
+            return false;
+        }
+        if (_closedAt < 0) return _nvidia is not null;
+        if (_now() - _closedAt < (long)Settle.TotalMilliseconds) return false;
+        Reopen();
+        return _nvidia is not null;
+    }
+
+    private void Reopen()
+    {
+        _closedAt = -1;
+        Reopens++;
+        try { _nvidia = _create(); }
+        catch (Exception ex) { Console.Error.WriteLine("openhw: GPUs: NVML didn't open again: " + ex.Message); _nvidia = null; _closedAt = _now(); return; }
+        _lastItems = DiscoverOpen();
+        Console.Error.WriteLine($"openhw: GPUs: NVML open again ({_cards.Count} card(s))");
+    }
+
+    /// <summary>Each card's handle still is the one NVML gives for its UUID (a cheap table lookup, no card access).</summary>
+    private bool HandlesCurrent()
+    {
+        if (_nvidia is NvidiaEngine { Lost: true }) return false;
+        foreach (var (uuid, card) in _cards)
+            if (LookUp(uuid) is not { } h || h != card.Handle) return false;
+        return true;
+    }
+
+    /// <summary>The card's current handle by UUID (null if NVML doesn't know it); replaceable for tests.</summary>
+    public Func<string, nint?> LookUp { get; init; } = uuid => Nvml.nvmlDeviceGetHandleByUUID(uuid, out var h) == 0 ? h : null;
+
     public IReadOnlyList<HardwareItem> Discover()
     {
+        lock (_gate)
+        {
+            if (!Ready()) return _lastItems; // the rows stay while NVML is closed; they read nothing
+            return _lastItems = DiscoverOpen();
+        }
+    }
+
+    private IReadOnlyList<HardwareItem> DiscoverOpen()
+    {
+        var nvidia = _nvidia!;
         var items = nvidia.Discover().ToList();
         var gpus = items.Where(i => i.Backend == "nvml" && i.Id.StartsWith("nvml:", StringComparison.Ordinal))
             .Select(i => (Uuid: i.Id.Split(':')[1], i.Group)).Distinct().ToList();
@@ -42,7 +141,7 @@ public sealed partial class WindowsGpuExtras(ISensorEngine nvidia) : ISensorEngi
         _pdh ??= new Pdh([Engines, Dedicated, Shared]);
         _pdh.Collect();
         foreach (var (uuid, _) in gpus)
-            if (!_cards.ContainsKey(uuid) && Nvml.nvmlDeviceGetHandleByUUID(uuid, out var handle) == 0)
+            if (!_cards.ContainsKey(uuid) && LookUp(uuid) is { } handle)
             {
                 var pci = new NvmlNative.PciInfo();
                 _cards[uuid] = (handle, NvmlNative.nvmlDeviceGetPciInfo(handle, ref pci) == 0 ? pci.bus : uint.MaxValue);
@@ -105,7 +204,23 @@ public sealed partial class WindowsGpuExtras(ISensorEngine nvidia) : ISensorEngi
 
     public void ReadInto(IDictionary<string, double?> readings, IReadOnlySet<string>? requested)
     {
-        nvidia.ReadInto(readings, requested);
+        lock (_gate)
+        {
+            if (!Ready()) return;
+            if (!HandlesCurrent())
+            {
+                // NVML re-made a card behind our back (or lost one): don't touch the old handles; start over.
+                Console.Error.WriteLine("openhw: GPUs: a card's NVML handle changed; reopening NVML");
+                Close();
+                return;
+            }
+            ReadOpen(readings, requested);
+        }
+    }
+
+    private void ReadOpen(IDictionary<string, double?> readings, IReadOnlySet<string>? requested)
+    {
+        _nvidia!.ReadInto(readings, requested);
         if (_cards.Count == 0) return;
         var collected = _pdh?.Collect() == true;
         foreach (var (uuid, card) in _cards)
@@ -220,7 +335,11 @@ public sealed partial class WindowsGpuExtras(ISensorEngine nvidia) : ISensorEngi
 
     public void Dispose()
     {
-        _pdh?.Dispose();
-        nvidia.Dispose();
+        lock (_gate)
+        {
+            _pdh?.Dispose();
+            _nvidia?.Dispose();
+            _nvidia = null;
+        }
     }
 }

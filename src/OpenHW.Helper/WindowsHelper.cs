@@ -66,6 +66,9 @@ internal static class WindowsHelper
                 return 0;
             }
             case []:
+                // A service's stderr goes nowhere and Windows' event log is often already stopped when it fails at
+                // shutdown: anything that ends the process is written to %ProgramData%\OpenHW\helper.log first.
+                AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("unhandled: " + e.ExceptionObject);
                 ServiceBase.Run(new HelperService());
                 return 0;
             default:
@@ -253,18 +256,26 @@ internal static class WindowsHelper
 
         public void Dispose()
         {
-            _addressCheck?.Dispose();
-            _server?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            _gpuFans?.Dispose();
-            _nvmlFans?.Dispose();
-            _fans?.Dispose(); // every zone OpenHW drives goes back to its BMC curve
-            _gpuPower.Dispose();
-            _cpuPower.Dispose();
-            _hsmpSensors.Dispose();
-            _kernel.Dispose();
-            _rapl.Dispose();
-            _clocks.Dispose();
-            _bmc.Dispose();
+            // Each part on its own: one that fails (WMI or a driver already gone at shutdown) must not stop the rest
+            // from giving their hardware back, nor end the process (ServiceBase rethrows from OnStop/OnShutdown).
+            Step("address check", () => _addressCheck?.Dispose());
+            Step("pipe", () => _server?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5)));
+            Step("GPU fans", () => _gpuFans?.Dispose());
+            Step("NVML", () => _nvmlFans?.Dispose());
+            Step("fans", () => _fans?.Dispose()); // every zone OpenHW drives goes back to its BMC curve
+            Step("GPU power", _gpuPower.Dispose);
+            Step("CPU power", _cpuPower.Dispose);
+            Step("HSMP", _hsmpSensors.Dispose);
+            Step("kernel sensors", _kernel.Dispose);
+            Step("RAPL", _rapl.Dispose);
+            Step("clocks", _clocks.Dispose);
+            Step("BMC", _bmc.Dispose);
+        }
+
+        private static void Step(string what, Action dispose)
+        {
+            try { dispose(); }
+            catch (Exception ex) { CrashLog.Write($"stopping {what}: {ex}"); }
         }
     }
 
@@ -289,8 +300,29 @@ internal static class WindowsHelper
 
         private void Stop_()
         {
-            _host?.Dispose();
+            try { _host?.Dispose(); }
+            catch (Exception ex) { CrashLog.Write("stopping: " + ex); }
             _host = null;
+        }
+    }
+
+    /// <summary>%ProgramData%\OpenHW\helper.log: what went wrong while the service stopped, or what ended it (kept under 256 KB).</summary>
+    internal static class CrashLog
+    {
+        private static readonly object Gate = new();
+
+        public static void Write(string text)
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    var path = Path.Combine(StateDir, "helper.log");
+                    if (new FileInfo(path) is { Exists: true, Length: > 256 * 1024 }) File.Move(path, path + ".1", overwrite: true);
+                    File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {Product} {text}{Environment.NewLine}");
+                }
+            }
+            catch { } // never fail because the log can't be written
         }
     }
 

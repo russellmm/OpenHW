@@ -12,6 +12,9 @@ public sealed class NvidiaEngine : ISensorEngine
     public string Name => "nvidia";
     public bool Available => _nvml.Available;
 
+    /// <summary>NVML reported a lost card or lost its own state: the owner should close this engine and make a new one.</summary>
+    public bool Lost => _nvml.Lost;
+
     public IReadOnlyList<HardwareItem> Discover()
     {
         if (!_nvml.Available) return [];

@@ -4,6 +4,20 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.8 — 2026-11-28 — no crash when Windows restarts a GPU; the helper stops cleanly at shutdown
+
+- **App (Windows)**: after the cards were moved to other PCIe slots, Windows restarted a display adapter two minutes
+  after boot and OpenHW crashed reading a GPU temperature through NVML handles from before the restart (an access
+  violation, which no error handling can catch). OpenHW now watches display adapters coming and going (Plug and
+  Play): on a change it closes NVML at once, keeps the GPU rows (reading nothing) until the adapters have been quiet
+  for 10 s, then opens NVML again. Each poll also checks every card's handle against its UUID and reopens NVML if one
+  changed or NVML reports a lost card.
+- **OpenHW Helper (Windows)**: the service crashed at almost every Windows shutdown or restart (since 11-18). WMI
+  goes away first, and its COM errors were not turned into the I/O errors the BMC reader, fan watchdog and fan
+  restore handle, so one escaped and ended the process. They are now, each part of stopping runs on its own (one
+  failure no longer skips giving the rest back), and anything that still ends the service is written to
+  `%ProgramData%\OpenHW\helper.log`.
+
 ## 1.1.7 — 2026-11-28 — CPU_FAN and CPU_OPT always on one line
 
 - With four-digit speeds on both fans ("CPU_FAN 2,760 RPM   CPU_OPT 3,000 RPM"), the line wrapped onto two. It is

@@ -13,7 +13,9 @@ internal static class NvmlNative
     private const string Dll = "libnvidia-ml.so.1";
 
     public const int Success = 0;
+    public const int ErrorUninitialized = 1;
     public const int ErrorNoPermission = 4;
+    public const int ErrorGpuIsLost = 15;
     public const int TempGpu = 0;
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -186,6 +188,9 @@ internal sealed class NvmlBackend : ISensorEngine
     public bool Available { get; }
     public string DriverVersion { get; private set; } = "";
 
+    /// <summary>NVML said a card is lost or NVML isn't initialised any more: the handles should be opened again.</summary>
+    public bool Lost { get; private set; }
+
     private sealed class Gpu
     {
         public required int Index;
@@ -328,7 +333,11 @@ internal sealed class NvmlBackend : ISensorEngine
                 if (Wants("metric:" + key)) Metric(key, read());
             }
             if (Wants("temp:core"))
-                readings[prefix + "temp:core"] = NvmlNative.nvmlDeviceGetTemperature(g.Handle, NvmlNative.TempGpu, out var t) == NvmlNative.Success ? t : null;
+            {
+                var rc = NvmlNative.nvmlDeviceGetTemperature(g.Handle, NvmlNative.TempGpu, out var t);
+                if (rc is NvmlNative.ErrorUninitialized or NvmlNative.ErrorGpuIsLost) Lost = true;
+                readings[prefix + "temp:core"] = rc == NvmlNative.Success ? t : null;
+            }
             if (Wants("metric:load") || Wants("metric:memory-load"))
             {
                 var util = new NvmlNative.Utilization();
