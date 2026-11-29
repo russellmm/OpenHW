@@ -2,7 +2,8 @@
 """Publishes the GitHub release for the version in Directory.Build.props.
 
 The tag vX.Y.Z must already be pushed. The script then:
-- creates the release, with that version's CHANGELOG.md section as its notes (it refuses if the release exists);
+- creates the release (it refuses if the release exists), with CHANGELOG.md's sections as its notes: this version's
+  and those of any versions tagged since the last published release but never published themselves;
 - uploads dist/openhw_X.Y.Z_amd64.deb as **openhw_amd64.deb**;
 - zips dist/win-x64 (with '/' in paths) and uploads it as **openhw_win-x64.zip**.
 
@@ -47,13 +48,32 @@ def version():
         return re.search(r"<Version>([^<]+)</Version>", f.read()).group(1)
 
 
-def changelog_section(v):
+def changelog_sections(v, since):
+    """CHANGELOG.md's sections for v and every version after `since` (the last published release; None = v only),
+    newest first, so a release carries the notes of any versions that were tagged but never published."""
     with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
         text = f.read()
-    match = re.search(rf"^## {re.escape(v)} — .*?(?=^## )", text, re.M | re.S)
-    if not match:
+    key = lambda s: tuple(int(p) for p in s.split("."))
+    sections = []
+    for match in re.finditer(r"^## (\d+\.\d+\.\d+) — .*?(?=^## |\Z)", text, re.M | re.S):
+        found = match.group(1)
+        if key(found) <= key(v) and (found == v or (since is not None and key(found) > key(since))):
+            sections.append(match.group(0).strip().replace("## ", "### ", 1))
+    if not any(s.startswith(f"### {v} — ") for s in sections):
         sys.exit(f"CHANGELOG.md has no '## {v} — ' section")
-    return match.group(0).strip().replace("## ", "### ", 1)
+    return "\n\n".join(sections)
+
+
+def latest_published(token):
+    """The version of the latest published release ("1.1.4"), or None if there is none."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                headers={"Authorization": f"token {token}", "User-Agent": "openhw-publish-release"}), timeout=60) as r:
+            return json.load(r)["tag_name"].lstrip("v")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
 
 
 def windows_version(folder):
@@ -104,7 +124,7 @@ def main():
             "controls that need the OpenHW Helper service (BMC, Super I/O, fans, power limits), install PawnIO and run "
             "`openhw-helper.exe --install` once from an elevated prompt in that folder. To update, stop the OpenHW Helper "
             "service and OpenHW, replace the files, then start them again.\n\n"
-            f"{changelog_section(v)}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")
+            f"{changelog_sections(v, latest_published(token))}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")
     title = re.search(rf"^## {re.escape(v)} — [^—]*— (.*)$", open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read(), re.M)
     release = api(token, "POST", base, json.dumps({
         "tag_name": tag, "name": f"OpenHW {v}" + (f" — {title.group(1)}" if title else ""), "body": body,
