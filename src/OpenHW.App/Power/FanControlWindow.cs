@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -35,22 +36,66 @@ public sealed class FanControlWindow : Window
     /// e.g. Zone1 = CPU_FAN and CPU_OPT, whose fans run at different RPMs for the same duty). Name is null for a single one.</param>
     private sealed record Control0(string Id, string Title, string Original, string Group, IReadOnlyList<(string? Name, string Id)> Rpms, FanZoneStatus? Zone, GpuFanStatus? Gpu);
 
+    /// <summary>The RPM after a single fan's duty on the value line ("     480 RPM"); empty for a multi-header zone.</summary>
+    internal static string RpmText(IReadOnlyList<(string? Name, string Id)> rpms, Func<string, double?> reading) =>
+        rpms is [(null, var single)] && reading(single) is { } x ? $"     {Number(x)} RPM" : "";
+
+    /// <summary>
+    /// A zone driving several headers: each header's name and RPM, for the smaller line under the duty (CPU_FAN 480,
+    /// CPU_OPT 840); empty for a single fan. Headers with no reading (nothing connected) are left out.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, string Rpm)> HeaderReadings(IReadOnlyList<(string? Name, string Id)> rpms, Func<string, double?> reading) =>
+        rpms.Count < 2 ? [] : rpms.Where(r => reading(r.Id) is not null).Select(r => (r.Name ?? "", Number(reading(r.Id)!.Value))).ToList();
+
+    /// <summary>The header line as plain text ("CPU_FAN 480 RPM   CPU_OPT 840 RPM"), for tests.</summary>
+    internal static string HeaderRpms(IReadOnlyList<(string? Name, string Id)> rpms, Func<string, double?> reading) =>
+        string.Join("   ", HeaderReadings(rpms, reading).Select(h => $"{h.Name} {h.Rpm} RPM"));
+
+    /// <summary>
+    /// Fills the header line: name and number at the line's size, "RPM" smaller (owner, 1.1.6). Non-breaking spaces
+    /// inside each reading, so a narrow card wraps between headers, never inside "CPU_OPT 840 RPM".
+    /// </summary>
+    private static void ShowHeaderRpms(TextBlock line, IReadOnlyList<(string Name, string Rpm)> headers)
+    {
+        line.Inlines ??= [];
+        line.Inlines.Clear();
+        for (var i = 0; i < headers.Count; i++)
+        {
+            if (i > 0) line.Inlines.Add(new Run("   "));
+            line.Inlines.Add(new Run($"{headers[i].Name}\u00a0{headers[i].Rpm}"));
+            line.Inlines.Add(new Run("\u00a0RPM") { FontSize = line.FontSize * 0.7 });
+        }
+        line.IsVisible = headers.Count > 0;
+    }
+
+    /// <summary>
+    /// Sets a card's value line, drawing the words "(BMC)" and "RPM" at 70 % of the line's size (owner, 1.1.6) so the
+    /// numbers stand out and the line fits. Text without those words stays plain.
+    /// </summary>
+    internal static void SetValue(TextBlock line, string text)
+    {
+        var parts = SmallWords.Split(text);
+        if (parts.Length == 1)
+        {
+            line.Inlines?.Clear();
+            line.Text = text;
+            return;
+        }
+        line.Text = null;
+        line.Inlines ??= [];
+        line.Inlines.Clear();
+        foreach (var part in parts.Where(p => p.Length > 0))
+            line.Inlines.Add(SmallWords.IsMatch(part) ? new Run(part) { FontSize = line.FontSize * 0.7 } : new Run(part));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex SmallWords = new(@"(\(BMC\)|RPM)");
+
+    private static string Number(double v) => v.ToString("N0", CultureInfo.CurrentCulture);
+
     /// <summary>
     /// The fan headers a BMC zone drives, from the firmware's zone label: "Zone1(CPU_FAN &amp; CPU_OPT)" → CPU_FAN, CPU_OPT.
     /// A label without a list falls back to the zone's own sensor.
     /// </summary>
-    /// <summary>
-    /// The RPM part of a card's value line: "     480 RPM" for one fan; for a zone driving several headers, each on
-    /// its own line under the duty, "CPU_FAN 480 RPM   CPU_OPT 840 RPM". Headers with no reading are left out.
-    /// </summary>
-    internal static string RpmText(IReadOnlyList<(string? Name, string Id)> rpms, Func<string, double?> reading)
-    {
-        static string Rpm(double v) => $"{v.ToString("N0", CultureInfo.CurrentCulture)} RPM";
-        if (rpms is [(null, var single)]) return reading(single) is { } x ? "     " + Rpm(x) : "";
-        var parts = rpms.Select(r => reading(r.Id) is { } v ? $"{r.Name} {Rpm(v)}" : null).OfType<string>().ToList();
-        return parts.Count == 0 ? "" : "\n" + string.Join("   ", parts);
-    }
-
     internal static IReadOnlyList<string> ZoneHeaders(string label, string name)
     {
         var open = label.IndexOf('(');
@@ -546,6 +591,8 @@ public sealed class FanControlWindow : Window
         private readonly FanControlWindow _w;
         private readonly Control0 _c;
         private readonly TextBlock _value = new() { FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = ValueText };
+        // Each header's RPM on a zone that drives several (CPU_FAN and CPU_OPT): smaller than the duty, so both fit the card.
+        private readonly TextBlock _headers = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = ValueText, TextWrapping = TextWrapping.Wrap };
         private readonly TextBlock _note = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, MaxWidth = 270, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _apply;
         public readonly Border Root;
@@ -639,6 +686,7 @@ public sealed class FanControlWindow : Window
             body.Children.Add(check);
             body.Children.Add(mode);
             body.Children.Add(_value);
+            body.Children.Add(_headers);
             body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _note, _apply } });
             Root = Card(body);
             Update();
@@ -649,6 +697,7 @@ public sealed class FanControlWindow : Window
             var w = _w;
             var reading = (Func<string, double?>)(id => w._hub.Get(id).Current);
             var rpmText = RpmText(_c.Rpms, reading);
+            ShowHeaderRpms(_headers, HeaderReadings(_c.Rpms, reading));
             var store = w._runner.Store;
             var assigned = store.AssignedTo(_c.Id);
             var state = w._runner.State(_c.Id);
@@ -656,10 +705,11 @@ public sealed class FanControlWindow : Window
             if (_c.Zone is { } z)
             {
                 long? mask = w._sources.TryGetValue(FanCurveRunner.ZoneIndex(z.Id), out var m) ? m : null;
-                if (state.Duty is { } duty) _value.Text = $"{duty} % target{rpmText}";
-                else if (z.Target is { } t) _value.Text = $"{t} % (held){rpmText}";
-                else _value.Text = (w._runner.BmcDuty(z, mask, reading) is { } d ? $"{d:0} % (BMC)" : "auto") + rpmText;
+                if (state.Duty is { } duty) SetValue(_value, $"{duty} % target{rpmText}");
+                else if (z.Target is { } t) SetValue(_value, $"{t} % (held){rpmText}");
+                else SetValue(_value, (w._runner.BmcDuty(z, mask, reading) is { } d ? $"{d:0} % (BMC)" : "auto") + rpmText);
                 _value.Foreground = assigned is null ? Secondary : ValueText;
+                _headers.Foreground = _value.Foreground;
                 if (assigned is null)
                     Note($"BMC curve, follows {(mask is { } mm ? FanClient.DescribeSource(mm, w._sensorsNames) : "–")}", Secondary);
                 else
@@ -677,8 +727,8 @@ public sealed class FanControlWindow : Window
             else
             {
                 var pct = reading(_c.Id);
-                _value.Text = state.Duty is { } duty ? (duty == 0 ? "0 % (auto)" : $"{duty} %") + rpmText
-                    : (pct is { } p ? $"auto  {p:0} %" : "auto") + rpmText;
+                SetValue(_value, state.Duty is { } duty ? (duty == 0 ? "0 % (auto)" : $"{duty} %") + rpmText
+                    : (pct is { } p ? $"auto  {p:0} %" : "auto") + rpmText);
                 _value.Foreground = assigned is null ? Secondary : ValueText;
                 Note(assigned is null ? "The card's own control" : "OpenHW via NVIDIA driver (no flash)", assigned is null ? Secondary : CurveUi.BmcLine);
             }

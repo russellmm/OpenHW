@@ -4,6 +4,13 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.6 — 2026-11-28 — the CPU_FAN / CPU_OPT readings fit the card
+
+- 1.1.5 put "CPU_FAN 480 RPM   CPU_OPT 840 RPM" on a second line at the duty's 18 pt size, which ran off the card.
+  The headers' readings now have their own smaller line (14 pt) with "RPM" smaller again, and a narrow card wraps
+  between headers, never inside one reading. Checked in a render of Fan Control with this PC's live readings.
+- On every Fan Control card, the words "(BMC)" and "RPM" after the duty and speed are drawn smaller than the numbers.
+
 ## 1.1.5 — 2026-11-28 — Fan Control shows CPU_FAN and CPU_OPT separately
 
 - A BMC zone that drives more than one header shows each header's RPM on its own line under the duty. Zone1 drives
