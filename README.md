@@ -369,7 +369,12 @@ original). Drag any fan or curve card to reorder it (or use a fan card's **⋮**
 window's **⋮** saves and loads **configurations** (curves, assignments, names, card order; Ctrl+N / Ctrl+S /
 Ctrl+Shift+S / Ctrl+L, in the shared `configs/fan-profiles/`) as in OpenFan: the file in use is in the title and every change saves there; loading never writes to the BMC by
 itself — BMC fans wait for Apply (or **Apply all to the BMC**). Each fan card shows its duty and RPM (from the BMC or
-the NVIDIA driver; no calibration needed). **NVIDIA fans** run their curve through the NVIDIA driver (nothing stored;
+the NVIDIA driver; no calibration needed), with the words "(BMC)" and "RPM" drawn smaller than the numbers (1.1.6).
+A BMC zone that drives more than one header gets one RPM per header (1.1.5): the BMC's Zone1 runs **CPU_FAN and
+CPU_OPT** from one curve, but they are separate connectors whose fans run at different speeds for the same duty, so
+the card shows "20 % (BMC)" and under it "CPU_FAN 480 RPM   CPU_OPT 840 RPM". The headers come from the BMC's own zone
+label ("Zone1(CPU_FAN & CPU_OPT)"); a header with nothing connected (no reading) is left out. That line always stays
+on one line (1.1.7): 13 pt, and scaled down to fit the card if four-digit speeds would make it too wide. **NVIDIA fans** run their curve through the NVIDIA driver (nothing stored;
 untick and the card controls its fans again; a card being lent to a VM gets its fans back first). On BMC fans, where a curve runs
 depends on what it reads:
 
