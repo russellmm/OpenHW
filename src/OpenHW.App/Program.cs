@@ -38,14 +38,19 @@ internal static class Program
     /// <summary>Set before shutting down to start OpenHW again (Settings → Restart now) once this one has let go.</summary>
     public static bool RestartRequested { get; set; }
 
+    /// <summary>With <see cref="RestartRequested"/>: start again with only the tray icons (a restart nobody asked for).</summary>
+    public static bool RestartInTray { get; set; }
+
     // Runs after the lifetime's Exit handlers, so the single-instance socket is gone and the new process claims it.
-    // The window opens: whoever asked for the restart is looking at OpenHW, even if this run started --tray.
+    // The window opens: whoever asked for the restart is looking at OpenHW, even if this run started --tray — unless
+    // OpenHW restarted on its own (an NVIDIA driver update) while its window was hidden.
     private static void Restart(string[] args)
     {
         if (Environment.ProcessPath is not { } exe) return;
         var command = new List<string> { exe };
         if (Path.GetFileNameWithoutExtension(exe) == "dotnet") command.Add(Environment.GetCommandLineArgs()[0]);
         command.AddRange(args.Where(a => a != "--tray"));
+        if (RestartInTray) command.Add("--tray");
         // Started as a systemd user service (e.g. RTXinVM's `rtxgpu --app openhw`, which runs OpenHW in its GPU
         // slice): when this process exits, systemd stops the unit and kills everything left in it, a child included.
         // So a small waiter outside the unit starts it again, same name and slice, once this one has finished.

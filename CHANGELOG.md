@@ -13,6 +13,9 @@ The version is set once, in `Directory.Build.props`; each release is tagged `vX.
   once a new one is still there on the next check it gives every fan back (as a stop does), logs the change to
   `%ProgramData%\OpenHW\helper.log` and ends, and Windows' recovery action starts it again 5 s later with the new
   NVML. The app picks its fans up again on its next poll.
+- **App (Windows)**: the same check, once a minute. On a driver update OpenHW restarts itself as Settings → Restart
+  now does (fans released and taken back by the new instance); it stays in the tray if its window was hidden. The
+  restart is noted in `widget.log`.
 
 ## 1.1.8 — 2026-11-28 — no crash when Windows restarts a GPU; the helper stops cleanly at shutdown
 

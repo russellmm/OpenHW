@@ -91,6 +91,7 @@ public sealed class App : Application
             if (!Program.StartInTray) _window.Show(); // started at login with --tray: icons only until asked
             StartWidget(); // the desktop widget shows with --tray too: it's part of the desktop, like the icons
             if (Program.Instance is { } instance) instance.ShowRequested += () => Dispatcher.UIThread.Post(ShowWindow);
+            if (OperatingSystem.IsWindows() && Program.Instance is not null) WatchNvidiaDriver();
 
             lifetime.Exit += (_, _) =>
             {
@@ -894,6 +895,27 @@ public sealed class App : Application
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime lifetime) return;
         Program.RestartRequested = true;
         lifetime.Shutdown();
+    }
+
+    /// <summary>
+    /// Windows: an NVIDIA driver update without a reboot leaves this process on the old nvml.dll, which .NET can't
+    /// unload (<see cref="OpenHW.Hardware.Windows.NvmlDriverWatch"/>; the helper restarts itself the same way). Checked
+    /// once a minute; on a settled change OpenHW restarts as Settings → Restart now does, staying in the tray if the
+    /// window was hidden.
+    /// </summary>
+    private void WatchNvidiaDriver()
+    {
+        var watch = new OpenHW.Hardware.Windows.NvmlDriverWatch();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        timer.Tick += (_, _) =>
+        {
+            if (_exiting || watch.Check() is not { } version) return;
+            timer.Stop();
+            WidgetLog.Write($"NVIDIA driver updated (nvml.dll {watch.Loaded} → {version}): restarting to load the new NVML");
+            Program.RestartInTray = _window?.IsVisible != true;
+            Restart();
+        };
+        timer.Start();
     }
 
     private void ShowTrayIcons()
