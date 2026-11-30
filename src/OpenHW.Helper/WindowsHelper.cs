@@ -98,7 +98,7 @@ internal static class WindowsHelper
         private readonly string? _oneShot;
 
         private Timer? _driverCheck;
-        private static readonly TimeSpan DriverCheckEvery = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan DriverCheckEvery = TimeSpan.FromSeconds(60);
 
         /// <param name="oneShot">The --once command, if any.</param>
         /// <param name="driverChanged">
