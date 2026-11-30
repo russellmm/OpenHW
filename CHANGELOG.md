@@ -4,6 +4,16 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.9 — 2026-11-30 — the helper restarts itself after an NVIDIA driver update
+
+- **OpenHW Helper (Windows)**: after an NVIDIA driver update without a reboot, every NVIDIA fan showed "NVML refused
+  the fan speed … (error 17)" and the curves stopped driving them (the cards fell back to their own control). The
+  service kept the old driver's `nvml.dll` loaded — a process can't unload it — and the old NVML against the new
+  driver still reads but refuses every fan write. The service now checks `System32\nvml.dll`'s version every 10 s;
+  once a new one has stayed put for 30 s it gives every fan back (as a stop does), logs the change to
+  `%ProgramData%\OpenHW\helper.log` and ends, and Windows' recovery action starts it again 5 s later with the new
+  NVML. The app picks its fans up again on its next poll.
+
 ## 1.1.8 — 2026-11-28 — no crash when Windows restarts a GPU; the helper stops cleanly at shutdown
 
 - **App (Windows)**: after the cards were moved to other PCIe slots, Windows restarted a display adapter two minutes

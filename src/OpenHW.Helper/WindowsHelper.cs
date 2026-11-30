@@ -97,7 +97,15 @@ internal static class WindowsHelper
 
         private readonly string? _oneShot;
 
-        public Host(string? oneShot = null)
+        private Timer? _driverCheck;
+        private static readonly TimeSpan DriverCheckEvery = TimeSpan.FromSeconds(10);
+
+        /// <param name="oneShot">The --once command, if any.</param>
+        /// <param name="driverChanged">
+        /// Called (once, on a timer thread) when an NVIDIA driver update replaced nvml.dll under this process: only a new
+        /// process loads the new NVML (see <see cref="NvmlDriverWatch"/>). Null = no watch.
+        /// </param>
+        public Host(string? oneShot = null, Action<string>? driverChanged = null)
         {
             _oneShot = oneShot;
             Directory.CreateDirectory(StateDir);
@@ -117,6 +125,20 @@ internal static class WindowsHelper
             // The BMC's address can change while the service runs (a DHCP lease): ask the BMC again every 5 minutes.
             if (oneShot is null && OverrideUrl() is null)
                 _addressCheck = new Timer(_ => RecheckAddress(), null, AddressCheckEvery, AddressCheckEvery);
+            if (oneShot is null && driverChanged is not null)
+            {
+                var watch = new NvmlDriverWatch();
+                var fired = 0;
+                _driverCheck = new Timer(_ =>
+                {
+                    try
+                    {
+                        if (watch.Check() is { } version && Interlocked.Exchange(ref fired, 1) == 0)
+                            driverChanged($"NVIDIA driver updated (nvml.dll {watch.Loaded} → {version})");
+                    }
+                    catch (Exception ex) { CrashLog.Write("driver check: " + ex); } // a timer callback must never throw
+                }, null, DriverCheckEvery, DriverCheckEvery);
+            }
         }
 
         private static readonly TimeSpan AddressCheckEvery = TimeSpan.FromMinutes(5);
@@ -259,6 +281,7 @@ internal static class WindowsHelper
             // Each part on its own: one that fails (WMI or a driver already gone at shutdown) must not stop the rest
             // from giving their hardware back, nor end the process (ServiceBase rethrows from OnStop/OnShutdown).
             Step("address check", () => _addressCheck?.Dispose());
+            Step("driver check", () => _driverCheck?.Dispose());
             Step("pipe", () => _server?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5)));
             Step("GPU fans", () => _gpuFans?.Dispose());
             Step("NVML", () => _nvmlFans?.Dispose());
@@ -291,8 +314,20 @@ internal static class WindowsHelper
 
         protected override void OnStart(string[] args)
         {
-            _host = new Host();
+            _host = new Host(driverChanged: Restart);
             _host.Start();
+        }
+
+        /// <summary>
+        /// An NVIDIA driver update: give every fan back (as a stop does), then end the process while the SCM still
+        /// sees the service running, so its recovery action (restart after 5 s, set by --install) starts a new process
+        /// with the new NVML.
+        /// </summary>
+        private void Restart(string why)
+        {
+            CrashLog.Write(why + ": restarting to load the new NVML");
+            Stop_();
+            Environment.Exit(3);
         }
 
         protected override void OnStop() => Stop_();
