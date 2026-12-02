@@ -16,6 +16,7 @@ internal static class Program
     {
         Gen0Budget(args);
         if (args.Contains("--dump")) return Dump();
+        if (Array.IndexOf(args, "--ids") is var ids and >= 0) return Ids(ids + 1 < args.Length ? args[ids + 1] : null);
         if (args.Contains("--hardware-check")) return HardwareCheckReport();
         if (args.Contains("--fan-test")) return Power.FanTest.Run(args);
         Instance = Settings.SingleInstance.Claim();
@@ -159,6 +160,21 @@ internal static class Program
             Console.WriteLine(group.Title);
             foreach (var view in group.Sensors) Print(view, "  ");
         }
+        return 0;
+    }
+
+    /// <summary>
+    /// --ids [file]: every sensor's id, group, name and unit, one per line (tab-separated, sorted by id) — the list
+    /// to compare between Linux and Windows. A file argument writes there instead of stdout (Windows' openhw.exe is a
+    /// GUI program, so its console output may go nowhere).
+    /// </summary>
+    private static int Ids(string? file)
+    {
+        using var hub = SampledHub();
+        var lines = hub.Inventory.OrderBy(i => i.Id, StringComparer.Ordinal)
+            .Select(i => $"{i.Id}\t{i.Group}\t{i.Name}\t{i.Unit}");
+        if (file is null) foreach (var line in lines) Console.WriteLine(line);
+        else File.WriteAllLines(file, lines);
         return 0;
     }
 

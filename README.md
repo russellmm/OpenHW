@@ -402,7 +402,9 @@ BMC and keeps it in `/etc/openhw/bmc-login`, readable by root only. The live set
 `fan-curves.json` (and in the configuration file in use) in the folder **Linux and Windows share**:
 `C:\StandAlone\OpenHW\configs` on Windows = `/mnt/DriveC/StandAlone/OpenHW/configs` on Linux. The BMC keeps the
 curves the last OS wrote, so both work from one file (falls back to `~/.config/openhw` / `%APPDATA%\openhw` when that
-folder isn't there; `OPENHW_SHARED_CONFIG` overrides it).
+folder isn't there; `OPENHW_SHARED_CONFIG` overrides it). Settings copied between the two systems find the same
+sensors: the few ids that differ (CPU Package Power and PPT Limit, NVMe temperatures from Windows) are translated
+when OpenHW starts, and fan curves' sensors when they're read.
 
 On the ASUS Pro WS WRX90E-SAGE SE every fan header is driven by the BMC — the NCT6798 Super I/O only measures them
 — so the driver works through the BMC's seven fan zones (CPU_FAN together with CPU_OPT, CHA_FAN1–5, W_PUMP+), using
@@ -542,7 +544,8 @@ HWiNFO captures in `reference/settings_menu/`. `BiosSetupTests` renders every BI
 against a fake machine's UEFI variables. 396 tests (196 library + 200 headless UI; 8 Windows-only skipped on Linux) as of 1.0.1.
 
 `dotnet src/OpenHW.App/bin/Debug/net8.0/openhw.dll --dump` prints the sensor tree as the window shows it, without
-a display — useful for checking changes headlessly.
+a display — useful for checking changes headlessly. `openhw --ids [file]` lists every sensor's id, group, name and
+unit (tab-separated), to compare the ids Linux and Windows use.
 
 ## Versions
 

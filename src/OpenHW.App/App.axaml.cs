@@ -170,13 +170,16 @@ public sealed class App : Application
     }
 
     /// <summary>
-    /// After a boot that numbered the hwmon chips differently, points every saved choice — tray icons, alerts, names,
-    /// hidden/logged sensors, layout, collapsed groups — at the same sensor's current id.
+    /// After a boot that numbered the hwmon chips differently, or with settings copied from the other system (Linux ↔
+    /// Windows), points every saved choice — tray icons, widget tiles, alerts, names, hidden/logged sensors, layout,
+    /// collapsed groups — at the same sensor's current id. Fan curves live in the folder both systems share, so they
+    /// aren't rewritten: their sensors are translated when read (<see cref="_idMap"/>).
     /// </summary>
     private void RemapRenumbered()
     {
         if (_exiting) return;
-        var renumbering = new HwmonRenumbering(_hub.Inventory);
+        var renumbering = new CrossPlatformIds(_hub.Inventory, _hub.Machine.Drives);
+        _idMap = renumbering;
         SensorCustomizations.Current.Remap(renumbering);
         _alerts.Store.Remap(renumbering);
         _window?.Remap(renumbering);
@@ -527,7 +530,7 @@ public sealed class App : Application
             _hub.Sample();
             _logger?.Append(DateTime.Now, id => _hub.Get(id).Current);
             CheckAlerts();
-            if (_fans.Store.Assignments.Count > 0) _fans.Tick(id => _hub.Get(id).Current);
+            if (_fans.Store.Assignments.Count > 0) _fans.Tick(id => _hub.Get(_idMap.Id(id)).Current);
             // Another tool (or the power menu while OpenHW was closed) can change the ceilings; re-check every 10 s.
             if (++_polls % 5 == 0)
             {
@@ -1121,11 +1124,14 @@ public sealed class App : Application
     private FanControlWindow? _fanControl;
     private readonly FanCurveRunner _fans = new(new FanClient(), FanCurveStore.Load());
 
+    /// <summary>Saved id → this system's id (hwmon renumbering, Linux ↔ Windows); replaced whenever the inventory changes.</summary>
+    private ISensorIdMap _idMap = new SensorIdMap(new Dictionary<string, string>());
+
     /// <summary>Sensors OpenHW-driven fans read: kept live even inside a collapsed group.</summary>
     private IEnumerable<string> FanCurveSensorIds()
     {
         var library = _fans.Store.Library;
-        return _fans.Store.Assignments.Values.Where(library.ContainsKey).SelectMany(id => FanCurveMath.Sensors(library[id], library));
+        return _fans.Store.Assignments.Values.Where(library.ContainsKey).SelectMany(id => FanCurveMath.Sensors(library[id], library)).Select(_idMap.Id);
     }
 
     private void ShowFanControl()

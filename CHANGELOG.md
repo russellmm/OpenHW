@@ -4,6 +4,21 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.2.0 — 2026-12-01 — settings carry over between Linux and Windows
+
+- **Sensor ids across systems**: a settings file copied from Windows to Linux (or back) now finds the same sensors.
+  Most ids were already shared (GPUs by UUID, BMC sensors by name, Linux-style hwmon ids on Windows); the ones that
+  differ are translated when OpenHW starts, along with the existing hwmon renumbering: CPU Package Power and CPU PPT
+  Limit (`hsmp:socket-power` / `hsmp:ppt-limit` on Windows ↔ the `amd_hsmp_hwmon` power sensor on Linux, both ways)
+  and NVMe drive temperatures (Windows' `nvme-health:<drive>:temp:<n>` → Linux's `hwmon:nvme:<hwmon>:temp:<n+1>`;
+  not the other way, since a Linux id names the drive only by its hwmon number). A translation is taken only when
+  exactly one current sensor matches. It covers tray icons, widget tiles, alerts, names, hidden and logged sensors,
+  layout and collapsed groups. Fan curves (in the folder both systems share) aren't rewritten: their sensors are
+  translated when read. Sensors only one system has (WHEA, EDAC, …) still show "Not present" on the other.
+- **`openhw --ids [file]`**: every sensor's id, group, name and unit, tab-separated and sorted — for comparing the two
+  systems. On Windows give it a file (`openhw.exe --ids C:\StandAlone\OpenHW\ids-windows.txt`), since a GUI program's
+  console output can go nowhere.
+
 ## 1.1.11 — 2026-12-01 — the sensor window fits its screen again
 
 - **Sensor window**: a size saved at 100 % scaling (1024 × 1783) is taller than a 4K monitor at 150 %, and the window
