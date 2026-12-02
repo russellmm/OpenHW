@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Copies a managed assembly's Win32 resources (icon, version info) into its Windows apphost, which the SDK does
+       only when it runs on Windows. Used by packaging/build-windows.sh. Not part of OpenHW.sln. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The SDK's own host model library (HostWriter / ResourceUpdater: managed PE editing, no Win32 calls). -->
+    <Reference Include="Microsoft.NET.HostModel">
+      <HintPath>$(NetCoreRoot)sdk/$(NETCoreSdkVersion)/Microsoft.NET.HostModel.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

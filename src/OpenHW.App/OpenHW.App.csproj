@@ -13,11 +13,12 @@
   </PropertyGroup>
 
   <!-- Windows builds only: the program icon (Explorer, Start, shortcuts) and the windows' title-bar/taskbar icon.
-       Linux keeps packaging/openhw.svg. Drawn 2026-11-18: packaging/windows/icon (SVGs + every size). -->
-  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+       Linux keeps packaging/openhw.svg. Drawn 2026-11-18: packaging/windows/icon (SVGs + every size). "Windows
+       builds" = built on Windows, or published for win-* from Linux (packaging/build-windows.sh). -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) or $(RuntimeIdentifier.StartsWith('win'))">
     <ApplicationIcon>..\..\packaging\windows\icon\openhw.ico</ApplicationIcon>
   </PropertyGroup>
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) or $(RuntimeIdentifier.StartsWith('win'))">
     <AvaloniaResource Include="..\..\packaging\windows\icon\openhw.ico" Link="Assets\openhw.ico" />
   </ItemGroup>
 
