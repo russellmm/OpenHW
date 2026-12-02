@@ -4,6 +4,14 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.11 — 2026-12-01 — the sensor window fits its screen again
+
+- **Sensor window**: a size saved at 100 % scaling (1024 × 1783) is taller than a 4K monitor at 150 %, and the window
+  was restored at that size: it ran under the taskbar and off the bottom of the screen, so the footer (Expand all,
+  Collapse all, Reset, Settings, Close) was gone. Each time it opens, the window is now shrunk to fit its monitor's
+  working area and moved back onto it. After a scaling change the window's size is re-applied, because Avalonia
+  could keep laying it out at the old size inside a window of the old pixel size (rows and columns cut off).
+
 ## 1.1.10 — 2026-12-01 — the desktop widget no longer collapses
 
 - **Desktop widget**: when Windows resized the widget itself (a DPI change while it was dragged between monitors

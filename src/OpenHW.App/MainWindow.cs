@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Path = Avalonia.Controls.Shapes.Path;
 using OpenHW.App.Power;
 using OpenHW.App.Sensors;
@@ -681,6 +682,44 @@ public sealed class MainWindow : Window
                 Position = new PixelPoint(screen.WorkingArea.X + (int)Math.Max(0, (screen.WorkingArea.Width - Width * screen.Scaling) / 2),
                                           screen.WorkingArea.Y + (int)Math.Max(0, (screen.WorkingArea.Height - Height * screen.Scaling) / 2));
         };
+        Opened += (_, _) => Dispatcher.UIThread.Post(() => FitToScreen(movable: true));
+        // After a DPI change Avalonia could keep laying out at the old size while Windows kept the old pixel size
+        // (2026-12-01: 1024 × 1783 laid out in a 697 × 1360 window at 150 %): re-apply the size so both agree again.
+        // Size only: moving it here would fight a drag onto another monitor.
+        ScalingChanged += (_, _) => Dispatcher.UIThread.Post(() => FitToScreen(movable: false, reapply: true));
+    }
+
+    /// <summary>
+    /// Keeps the whole window, footer included, on its monitor's working area: a size saved at 100 % scaling
+    /// (1024 × 1783) is taller than a 4K screen at 150 %, so the window ran under the taskbar and off the bottom of
+    /// the screen, taking the footer with it (2026-12-01). Shrinks to fit, then moves it back on if allowed.
+    /// </summary>
+    private void FitToScreen(bool movable, bool reapply = false)
+    {
+        if (WindowState != WindowState.Normal || !IsVisible) return;
+        if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen) return;
+        var area = screen.WorkingArea;
+        var scale = screen.Scaling;
+        var frame = FrameSize ?? new Size(ClientSize.Width + 16, ClientSize.Height + 39);
+        var chromeW = Math.Clamp(frame.Width - ClientSize.Width, 0, 64);
+        var chromeH = Math.Clamp(frame.Height - ClientSize.Height, 0, 96);
+        var width = Math.Max(MinWidth, Math.Min(Width, area.Width / scale - chromeW));
+        var height = Math.Max(200, Math.Min(Height, area.Height / scale - chromeH));
+        var stale = Math.Abs(ClientSize.Width - Width) > 2 || Math.Abs(ClientSize.Height - Height) > 2;
+        if (reapply && stale && width == Width && height == Height)
+        {
+            // Setting the same value is no change, so nothing would be resized: nudge it, then set it.
+            Width = width + 1;
+            Height = height + 1;
+        }
+        if (width != Width) Width = width;
+        if (height != Height) Height = height;
+        if (!movable) return;
+        var outerW = (int)Math.Ceiling((width + chromeW) * scale);
+        var outerH = (int)Math.Ceiling((height + chromeH) * scale);
+        var x = Math.Clamp(Position.X, area.X, Math.Max(area.X, area.Right - outerW));
+        var y = Math.Clamp(Position.Y, area.Y, Math.Max(area.Y, area.Bottom - outerH));
+        if (x != Position.X || y != Position.Y) Position = new PixelPoint(x, y);
     }
 
     /// <summary>Remembers size, position and maximized state for next time (called when hidden and at exit).</summary>
