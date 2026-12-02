@@ -27,7 +27,8 @@ for app in openhw openhw-helper; do
 done
 
 # The program icon must be in openhw.exe (Explorer, Start, shortcuts): its resource section is ~30 KB with it.
-rsrc=$(objdump -h "$out/openhw.exe" | awk '$2 == ".rsrc" { print strtonum("0x" $3) }')
+rsrc_hex=$(objdump -h "$out/openhw.exe" | awk '$2 == ".rsrc" { print $3 }')
+rsrc=$((16#${rsrc_hex:-0}))
 if (( ${rsrc:-0} < 16384 )); then
     echo "openhw.exe has no program icon (.rsrc ${rsrc:-?} bytes)" >&2
     exit 1
