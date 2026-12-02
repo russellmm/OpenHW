@@ -4,6 +4,19 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.2.1 — 2026-12-01 — the helper keeps answering while requests are slow
+
+- **openhw-helper (Linux)**: right after the 1.2.0 install restarted it, the helper stopped taking requests for about
+  three minutes: every client timed out, then connections were refused ("Resource temporarily unavailable
+  /run/openhw/helper.sock" in Power Limits, GPUs "Not available"), and the GPU fan leases lapsed back to automatic.
+  Requests were served on the .NET thread pool, and some block for seconds (BMC reads wait up to 20 s for the
+  BMC's first scan after a start; IPMI fan writes, Redfish, SMART): enough of them at once left no thread to accept
+  new connections. Accepting and each connection now run on their own threads, the listen queue is 64 (was 8), and
+  a failed accept no longer ends serving. A test with 150 blocked requests still answers a new `ping` at once (the
+  old server hung).
+- **Slow requests are logged**: any request taking 5 s or more goes to the journal by command name only
+  (`openhw-helper: slow request "bmc" took 20.0 s`), so a future stall shows what it was waiting on.
+
 ## 1.2.0 — 2026-12-01 — settings carry over between Linux and Windows
 
 - **Sensor ids across systems**: a settings file copied from Windows to Linux (or back) now finds the same sensors.

@@ -429,16 +429,26 @@ public sealed class HelperServer(INvmeSmartReader smart, string socketPath, CpuF
 
     private readonly Socket _listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     private readonly CancellationTokenSource _cts = new();
-    private readonly List<Task> _sessions = [];
+    private readonly List<(Thread Thread, Socket Client)> _sessions = [];
     private readonly object _sessionsLock = new();
-    private Task? _acceptTask;
+    private Thread? _acceptThread;
 
+    /// <summary>A request taking longer than this is logged with its command name (journal), so a stall can be traced.</summary>
+    public TimeSpan SlowAfter { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Where slow requests and serving errors go (the journal, via stderr).</summary>
+    public Action<string> Log { get; init; } = Console.Error.WriteLine;
+
+    // Accepting and every connection run on their own threads, never the thread pool: some requests block for seconds
+    // (the BMC's first SDR scan after a start, IPMI fan writes, Redfish, SMART), and on 1.2.0 the helper once stopped
+    // accepting for ~3 minutes right after a restart (connections refused with EAGAIN, the GPU fan leases lapsed).
     public void Start()
     {
         if (File.Exists(socketPath)) File.Delete(socketPath); // stale socket from a crashed run
         _listener.Bind(new UnixDomainSocketEndPoint(socketPath));
-        _listener.Listen(8);
-        _acceptTask = AcceptLoopAsync();
+        _listener.Listen(64);
+        _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "helper-accept" };
+        _acceptThread.Start();
     }
 
     /// <summary>
@@ -455,54 +465,72 @@ public sealed class HelperServer(INvmeSmartReader smart, string socketPath, CpuF
         return true;
     }
 
-    private async Task AcceptLoopAsync()
+    private void AcceptLoop()
     {
         while (!_cts.IsCancellationRequested)
         {
             Socket client;
-            try { client = await _listener.AcceptAsync(_cts.Token); }
-            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException) { return; }
-
-            var task = ServeAsync(client);
+            try { client = _listener.Accept(); }
+            catch (ObjectDisposedException) { return; }
+            catch (SocketException ex)
+            {
+                if (_cts.IsCancellationRequested) return;
+                // A failed accept (a client gone before it was taken, out of descriptors) must not end serving.
+                Log($"openhw-helper: accept failed: {ex.SocketErrorCode}");
+                Thread.Sleep(100);
+                continue;
+            }
+            var thread = new Thread(() => Serve(client)) { IsBackground = true, Name = "helper-session" };
             lock (_sessionsLock)
             {
-                _sessions.RemoveAll(t => t.IsCompleted);
-                _sessions.Add(task);
+                _sessions.RemoveAll(s => !s.Thread.IsAlive);
+                _sessions.Add((thread, client));
             }
+            thread.Start();
         }
     }
 
-    private async Task ServeAsync(Socket client)
+    private void Serve(Socket client)
     {
         var session = new HelperSession(smart, cpufreq, gpuPower, cpuPower, boot, rapl, ddr5, vr, gpus, card, lending, bmc, fans, redfish, gpuFans: gpuFans, wireView: wireView);
         try
         {
             using (client)
-            await using (var stream = new NetworkStream(client, ownsSocket: false))
+            using (var stream = new NetworkStream(client, ownsSocket: false))
             {
                 while (!_cts.IsCancellationRequested)
                 {
-                    var line = await ReadLineAsync(stream, _cts.Token);
+                    var line = ReadLine(stream);
                     if (line is null) break; // EOF, or an over-long line (connection dropped)
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
                     var reply = Encoding.ASCII.GetBytes(session.HandleLine(line) + "\n");
-                    await stream.WriteAsync(reply, _cts.Token);
+                    if (clock.Elapsed >= SlowAfter)
+                        Log($"openhw-helper: slow request \"{Command(line)}\" took {clock.Elapsed.TotalSeconds:0.0} s");
+                    stream.Write(reply);
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException) { }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+    }
+
+    // The command word only: arguments can be GPU UUIDs or limits, which the journal doesn't need.
+    private static string Command(string line)
+    {
+        var word = line.Split(' ', 2)[0];
+        return word.Length <= 32 && word.All(char.IsAsciiLetterOrDigit) ? word : "?";
     }
 
     // Bounded: a client cannot make the root process buffer an unlimited line.
-    private static async Task<string?> ReadLineAsync(NetworkStream stream, CancellationToken token)
+    private static string? ReadLine(NetworkStream stream)
     {
         var buffer = new byte[MaxLineBytes];
         var count = 0;
-        var one = new byte[1];
         while (count < buffer.Length)
         {
-            if (await stream.ReadAsync(one, token) == 0) return null;
-            if (one[0] == (byte)'\n') return Encoding.ASCII.GetString(buffer, 0, count).TrimEnd('\r');
-            buffer[count++] = one[0];
+            var b = stream.ReadByte();
+            if (b < 0) return null;
+            if (b == '\n') return Encoding.ASCII.GetString(buffer, 0, count).TrimEnd('\r');
+            buffer[count++] = (byte)b;
         }
         return null;
     }
@@ -513,10 +541,15 @@ public sealed class HelperServer(INvmeSmartReader smart, string socketPath, CpuF
         try { _listener.Dispose(); } catch (ObjectDisposedException) { }
         try
         {
-            if (_acceptTask is not null) await _acceptTask;
-            Task[] sessions;
-            lock (_sessionsLock) sessions = _sessions.ToArray();
-            await Task.WhenAll(sessions);
+            List<(Thread Thread, Socket Client)> sessions;
+            lock (_sessionsLock) sessions = [.. _sessions];
+            foreach (var (_, client) in sessions)
+                try { client.Shutdown(SocketShutdown.Both); } catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
+            await Task.Run(() =>
+            {
+                _acceptThread?.Join(TimeSpan.FromSeconds(5));
+                foreach (var (thread, _) in sessions) thread.Join(TimeSpan.FromSeconds(5));
+            });
         }
         finally
         {

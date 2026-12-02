@@ -102,4 +102,82 @@ public sealed class HelperTests
         try { Assert.Equal(0, client.Receive(buffer)); }
         catch (SocketException ex) { Assert.Equal(SocketError.ConnectionReset, ex.SocketErrorCode); }
     }
+
+    // SMART reads that hang until released: the helper's slow requests (BMC first scan, IPMI, Redfish) stand-in.
+    private sealed class BlockingSmart : INvmeSmartReader
+    {
+        public readonly ManualResetEventSlim Release = new();
+        public int Waiting;
+
+        public byte[] Read(string controller, string identity)
+        {
+            Interlocked.Increment(ref Waiting);
+            Release.Wait(TimeSpan.FromSeconds(30));
+            return Log();
+        }
+
+        public void Dispose() => Release.Set();
+    }
+
+    private static string Ask(string socket, string line, int timeoutMs = 3000)
+    {
+        using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) { ReceiveTimeout = timeoutMs };
+        client.Connect(new UnixDomainSocketEndPoint(socket));
+        client.Send(Encoding.ASCII.GetBytes(line + "\n"));
+        var buffer = new byte[4096];
+        var n = client.Receive(buffer);
+        return Encoding.ASCII.GetString(buffer, 0, n).TrimEnd('\n');
+    }
+
+    [Fact]
+    public async Task ManyBlockedRequestsDoNotStopNewConnectionsBeingServed()
+    {
+        var socket = Path.Combine(Path.GetTempPath(), $"openhw-test-{Guid.NewGuid():N}.sock");
+        var smart = new BlockingSmart();
+        await using (var server = new HelperServer(smart, socket))
+        {
+            server.Start();
+            // More blocked requests than the thread pool keeps ready on most machines.
+            var blocked = Enumerable.Range(0, 150).Select(_ => new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)).ToList();
+            foreach (var c in blocked)
+            {
+                c.Connect(new UnixDomainSocketEndPoint(socket));
+                c.Send(Encoding.ASCII.GetBytes($"nvmesmart {Controller} {Identity}\n"));
+            }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (Volatile.Read(ref smart.Waiting) < blocked.Count && clock.Elapsed < TimeSpan.FromSeconds(20)) Thread.Sleep(20);
+            Assert.Equal(blocked.Count, Volatile.Read(ref smart.Waiting));
+
+            clock.Restart();
+            Assert.StartsWith("ok ", Ask(socket, "ping"));
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"ping took {clock.Elapsed}");
+
+            smart.Release.Set();
+            foreach (var c in blocked)
+            {
+                c.ReceiveTimeout = 10000;
+                Assert.True(c.Receive(new byte[16]) > 0);
+                c.Dispose();
+            }
+        }
+        Assert.False(File.Exists(socket));
+    }
+
+    [Fact]
+    public async Task ASlowRequestIsLoggedByCommandNameOnly()
+    {
+        var socket = Path.Combine(Path.GetTempPath(), $"openhw-test-{Guid.NewGuid():N}.sock");
+        var smart = new BlockingSmart();
+        var logged = new List<string>();
+        await using (var server = new HelperServer(smart, socket) { SlowAfter = TimeSpan.FromMilliseconds(200), Log = l => { lock (logged) logged.Add(l); } })
+        {
+            server.Start();
+            _ = Task.Run(() => { Thread.Sleep(400); smart.Release.Set(); });
+            Assert.StartsWith("ok ", Ask(socket, $"nvmesmart {Controller} {Identity}", 5000));
+            Assert.StartsWith("ok ", Ask(socket, "ping"));
+        }
+        var line = Assert.Single(logged);
+        Assert.StartsWith("openhw-helper: slow request \"nvmesmart\" took ", line);
+        Assert.DoesNotContain(Identity, line);
+    }
 }
