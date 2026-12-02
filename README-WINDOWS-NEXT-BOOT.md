@@ -29,7 +29,7 @@ stay out of the public repo.
 - **Helper**: the OpenHW Helper service is running the new `openhw-helper.exe` (Settings → Driver Management, or
   `Get-Service 'OpenHW Helper'`). If anything is wrong, the v1.1.11 release zip on GitHub is the rollback.
 
-## 3. Tell the owner
+## 3. Tell the owner (done on Windows 2026-12-01: see the handoff)
 
 Report the line count from step 1 and what step 2 showed. Don't change any code on Windows for this.
 
