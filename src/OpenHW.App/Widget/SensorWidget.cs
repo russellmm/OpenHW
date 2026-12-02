@@ -299,6 +299,26 @@ public sealed class SensorWidget : Window
     /// <summary>Hidden by a close request (Alt+F4, shutdown): stays hidden this run even though it's set to show.</summary>
     public bool HiddenForRun { get; private set; }
 
+    /// <summary>
+    /// Avalonia turns SizeToContent off (Manual) whenever the OS resizes the window from outside: a DPI change while
+    /// dragging between monitors of different scaling, monitors waking or reconnecting. The widget then kept that
+    /// size and squashed its tiles into a small box (1.1.9). It must always fit its tiles, so switch it back on.
+    /// </summary>
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == SizeToContentProperty && SizeToContent != SizeToContent.WidthAndHeight)
+        {
+            WidgetLog.Write($"size-to-content dropped to {SizeToContent} at {Bounds.Size}, scaling {RenderScaling}; restored");
+            Dispatcher.UIThread.Post(() =>
+            {
+                Width = Height = double.NaN; // an explicit size from the resize would still win over the content
+                SizeToContent = SizeToContent.WidthAndHeight;
+                InvalidateMeasure();
+            });
+        }
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         WidgetLog.Write("closed (window destroyed)");

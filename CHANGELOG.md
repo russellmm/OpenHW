@@ -4,6 +4,13 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.1.10 — 2026-12-01 — the desktop widget no longer collapses
+
+- **Desktop widget**: when Windows resized the widget itself (a DPI change while it was dragged between monitors
+  of different scaling, or monitors waking or reconnecting), Avalonia switched its size-to-content off and the
+  widget stayed at that size: a small box with its tiles cut off. The widget now switches it straight back on and
+  fits its tiles again; each time is noted in `widget.log` ("size-to-content dropped …").
+
 ## 1.1.9 — 2026-11-30 — the helper restarts itself after an NVIDIA driver update
 
 - **OpenHW Helper (Windows)**: after an NVIDIA driver update without a reboot, every NVIDIA fan showed "NVML refused

@@ -115,6 +115,32 @@ public sealed class WidgetTests
         Assert.True(widget.Topmost);
     }
 
+    // An outside resize (DPI change between monitors, monitors waking) turns SizeToContent off; the widget turns it
+    // back on and fits its tiles again instead of staying a squashed box (1.1.10).
+    [AvaloniaFact]
+    public void AnOutsideResizeDoesNotLeaveTheWidgetSquashed()
+    {
+        Isolate();
+        var settings = AppSettings.Load();
+        settings.WidgetColumns = 1;
+        var tiles = Enumerable.Range(0, 5).Select(i => new WidgetTile($"{40 + i}°C", $"DIMM{i}_Temp", AppSettings.Colours[i].Hex, "")).ToArray();
+        var widget = new SensorWidget(settings, new WidgetActions(() => { }, () => { }, () => { }));
+        widget.Show();
+        widget.Update(tiles);
+        Dispatcher.UIThread.RunJobs();
+        var fitted = widget.Bounds;
+
+        widget.SizeToContent = SizeToContent.Manual; // what Avalonia does on an OS-initiated resize
+        widget.Width = 200;
+        widget.Height = 55;
+        Dispatcher.UIThread.RunJobs();
+        widget.UpdateLayout();
+
+        Assert.Equal(SizeToContent.WidthAndHeight, widget.SizeToContent);
+        Assert.Equal(fitted.Width, widget.Bounds.Width, 0.5);
+        Assert.Equal(fitted.Height, widget.Bounds.Height, 0.5);
+    }
+
     [AvaloniaFact]
     public void TheWidgetIconsWindowListsTheTilesAndAdds()
     {
