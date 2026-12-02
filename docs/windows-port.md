@@ -215,6 +215,9 @@ further down are kept, with what changed marked. Commits: 41db191 (phases 0–1)
 
 ## Next steps
 
+**First, at the next Windows boot (left 2026-12-01):** [README-WINDOWS-NEXT-BOOT.md](../README-WINDOWS-NEXT-BOOT.md) —
+save the sensor list for the Linux ↔ Windows id translation and check the 1.2.1 build made on Linux.
+
 In order; anything that writes to the BMC, the CPU, the GPUs or a bus device only with the owner's go-ahead and with
 the owner present. **Never sweep** firmware mailboxes, MSRs, EC/Super I/O registers or bus addresses (the 2026-11-18
 crash): one documented value at a time, and commit before any hardware test.
