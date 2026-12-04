@@ -4,6 +4,15 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.2.2 — 2026-12-04 — motherboard sensors no longer depend on OpenFan
+
+- **nct6775 loads with OpenHW (Linux)**: the Nuvoton Super I/O driver behind the motherboard's fan, temperature and
+  voltage sensors (NCT6798 on the WRX90E-SAGE SE) has no hardware alias, so nothing loads it by itself. It was only
+  loaded at boot by OpenFan's `/etc/modules-load.d/openfan.conf`; with OpenFan uninstalled, those sensors would have
+  vanished after the next reboot. The package now ships `/usr/lib/modules-load.d/openhw.conf` and loads the driver on
+  install. OpenHW only reads the chip (no PWM writes on Linux), so OpenFan's PWM udev rule and `openfan` group are
+  not needed.
+
 ## 1.2.1 — 2026-12-01 — the helper keeps answering while requests are slow
 
 - **openhw-helper (Linux)**: right after the 1.2.0 install restarted it, the helper stopped taking requests for about

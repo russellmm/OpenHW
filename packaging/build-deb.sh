@@ -49,6 +49,8 @@ install -m 644 CHANGELOG.md README.md "$root/usr/share/doc/openhw/"
 cp -r packaging/gnome-extension/. "$root/usr/share/gnome-shell/extensions/"
 # GPU Lending's libvirt handoff hook (qemu.d/50-openhw-lending, written by the helper, runs it with python3 -I).
 install -D -m 644 packaging/lending/hook.py "$root/usr/lib/openhw/lending/hook.py"
+# Loads nct6775 at boot for the motherboard sensors (OpenFan's /etc/modules-load.d/openfan.conf did this before).
+install -D -m 644 packaging/modules-load-openhw.conf "$root/usr/lib/modules-load.d/openhw.conf"
 
 cat > "$root/usr/share/applications/openhw.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -90,6 +92,9 @@ set -e
 [ "$1" = configure ] || exit 0
 
 getent group openhw >/dev/null || addgroup --system openhw
+
+# Motherboard sensors now, without waiting for a reboot (usr/lib/modules-load.d/openhw.conf loads it at boot).
+modprobe nct6775 2>/dev/null || true
 
 # Earlier installs came from packaging/install-helper.sh: a unit in /etc (which would override the packaged one) and
 # the helper in /usr/local. Both are OpenHW's own files.
