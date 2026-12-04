@@ -4,7 +4,7 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
-## 1.2.2 — 2026-12-04 — motherboard sensors no longer depend on OpenFan
+## 1.2.2 — 2026-12-04 — tray tiles keep their width; motherboard sensors no longer depend on OpenFan
 
 - **nct6775 loads with OpenHW (Linux)**: the Nuvoton Super I/O driver behind the motherboard's fan, temperature and
   voltage sensors (NCT6798 on the WRX90E-SAGE SE) has no hardware alias, so nothing loads it by itself. It was only
@@ -12,6 +12,10 @@ The version is set once, in `Directory.Build.props`; each release is tagged `vX.
   vanished after the next reboot. The package now ships `/usr/lib/modules-load.d/openhw.conf` and loads the driver on
   install. OpenHW only reads the chip (no PWM writes on Linux), so OpenFan's PWM udev rule and `openfan` group are
   not needed.
+- **Tray tiles keep their width (Linux)**: a large tray tile was exactly as wide as its text, so a reading crossing
+  10 ("9W" → "15W") widened the tile and shifted every tray icon left, and back right when it dropped again. Tiles
+  are now at least three characters wide (two digits plus the unit), and every digit is measured as "0", so the
+  width only changes when a reading reaches three digits.
 
 ## 1.2.1 — 2026-12-01 — the helper keeps answering while requests are slow
 

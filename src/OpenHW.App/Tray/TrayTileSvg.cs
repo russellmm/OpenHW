@@ -22,6 +22,8 @@ public static class TrayTileSvg
     public const double DigitsSize = 19;   // fills the 22 px tile with a small margin (owner, 0.39.3: "room to grow")
     public const double UnitSize = 14;
     private const double Padding = 6;
+    /// <summary>Tiles are never narrower than this many digits plus the unit (3 characters for "9W", "9°").</summary>
+    public const int MinDigits = 2;
     private const string FontFamilyName = "Ubuntu Sans";
 
     private static readonly Typeface Bold = new(new FontFamily(FontFamilyName + ", Cantarell, DejaVu Sans"), FontStyle.Normal, FontWeight.Bold);
@@ -52,7 +54,12 @@ public static class TrayTileSvg
     {
         var background = Color.Parse(backgroundHex);
         var foreground = (0.299 * background.R + 0.587 * background.G + 0.114 * background.B) / 255.0 > 0.62 ? "#141414" : "#ffffff";
-        var textWidth = Measure(text, DigitsSize) + (unit.Length > 0 ? 1 + Measure(unit, UnitSize) : 0);
+        // At least two digits wide (owner, 1.2.2: "9W" → "15W" moved every tray icon), so a reading crossing 10 keeps
+        // its tile — and every tile beside it — in place. Every digit is measured as "0", so the width depends only on
+        // how many digits there are (11 vs 18 can't nudge it by a pixel either).
+        var digits = text.Count(char.IsAsciiDigit);
+        var sized = new string('0', Math.Max(0, MinDigits - digits)) + new string(text.Select(c => char.IsAsciiDigit(c) ? '0' : c).ToArray());
+        var textWidth = Measure(sized, DigitsSize) + (unit.Length > 0 ? 1 + Measure(unit, UnitSize) : 0);
         var width = Math.Ceiling(Math.Max(textWidth + 2 * Padding, Height * 1.5)); // ≥ 1.5 × height: shown at full width
         string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
         var esc = SecurityElement.Escape(text);

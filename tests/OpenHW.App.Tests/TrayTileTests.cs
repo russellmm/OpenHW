@@ -21,6 +21,14 @@ public sealed class TrayTileTests
         Assert.Contains("&lt;5", TrayTileSvg.Build("<5", "", "#000000").Svg);
         Assert.True(TrayTileSvg.Build("225", "W", "#000000").Width > TrayTileSvg.Build("5", "W", "#000000").Width);
 
+        // 1.2.2: at least two digits wide, so 9 → 15 (or 9° → 12°) doesn't shift the tray; three digits still grow.
+        double W(string t, string u) => TrayTileSvg.Build(t, u, "#1E7B1E").Width;
+        Assert.Equal(W("15", "W"), W("9", "W"));
+        Assert.Equal(W("88", "W"), W("0", "W"));
+        Assert.Equal(W("11", "W"), W("88", "W"));
+        Assert.Equal(W("12°", ""), W("9°", ""));
+        Assert.True(W("150", "W") > W("15", "W"));
+
         // Writes a new file only when the picture changes; keeps the previous one, removes older ones.
         var a = TrayTileSvg.Write("test@0", "41°", "", "#C0392B");
         Assert.Equal(a, TrayTileSvg.Write("test@0", "41°", "", "#C0392B"));
