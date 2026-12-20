@@ -34,6 +34,14 @@ public sealed class FanCurveRunner(FanClient client, FanCurveStore store, Func<D
     private readonly object _gate = new();
     private readonly Func<DateTime> _now = now ?? (() => DateTime.Now);
     private readonly Dictionary<string, Driven> _driven = new(StringComparer.Ordinal);
+
+    // Fans whose release failed: asked for again every poll. A beat renews everything this client holds, so without this
+    // one lost answer would leave a fan at its last duty for as long as another fan is driven.
+    private readonly List<string> _unreleased = [];
+    private DateTime _startedOver = DateTime.MinValue;
+
+    /// <summary>At most this often all fans are taken again after lapsed leases: taking a BMC fan is a flash write.</summary>
+    public static readonly TimeSpan StartOverHold = TimeSpan.FromMinutes(1);
     private IReadOnlyList<(int Number, string Name)>? _bmcSensors;
     private DateTime _bmcSensorsAt;
 
@@ -199,7 +207,8 @@ public sealed class FanCurveRunner(FanClient client, FanCurveStore store, Func<D
             bool Driven(KeyValuePair<string, string> a) => IsGpu(a.Key) || !BmcCurveFit.RunsOnBmc(library[a.Value], library, BmcNumber);
             foreach (var zone in _driven.Keys.Where(z => !wanted.Any(w => w.Key == z && Driven(w))).ToList())
                 ReleaseDriven(zone);
-            if (++_ticks % GpuHoldCheckEvery == 0) ForgetLostGpuFans();
+            // That question renews the hold on the NVIDIA fans too: not while one couldn't be given back.
+            if (++_ticks % GpuHoldCheckEvery == 0 && _unreleased.Count == 0) ForgetLostGpuFans();
             foreach (var (zoneId, curveId) in wanted)
             {
                 var curve = library[curveId];
@@ -274,9 +283,27 @@ public sealed class FanCurveRunner(FanClient client, FanCurveStore store, Func<D
                 }
                 catch (Exception ex) when (Soft(ex)) { Problem(zoneId, d, gated, ex); }
             }
-            if (_driven.Values.Any(x => x.Duty is not null))
-                try { client.Beat(); } catch (Exception ex) when (Soft(ex)) { }
+            RetryReleases();
+            Beat(now);
         }
+    }
+
+    /// <summary>
+    /// Renews the lease on the fans OpenHW drives — not while one couldn't be given back: then the lease runs out and the
+    /// helper gives every fan back, which is better than one fan stuck at a fixed speed.
+    /// </summary>
+    private void Beat(DateTime now)
+    {
+        var held = _driven.Values.Count(x => x.Duty is not null);
+        if (held == 0 || _unreleased.Count > 0) return;
+        string reply;
+        try { reply = client.Beat(); } catch (Exception ex) when (Soft(ex)) { return; }
+        // The answer is how many fans the helper holds for us. Fewer: a lease ran out (the PC slept, a poll hung), and those
+        // fans are on their own control again while we think we drive them.
+        if (!int.TryParse(reply, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n >= held || now - _startedOver < StartOverHold) return;
+        Log($"the helper holds {n} of {held} fan(s): taking them again");
+        _driven.Clear();
+        _startedOver = now;
     }
 
     /// <summary>
@@ -314,7 +341,7 @@ public sealed class FanCurveRunner(FanClient client, FanCurveStore store, Func<D
         HashSet<string> held;
         try
         {
-            if (client.GpuStatus() is not { } status) return;
+            if (client.GpuStatus(asOwner: true) is not { } status) return;
             held = status.Fans.Where(f => f.OwnedByYou).Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
         }
         catch (Exception ex) when (Soft(ex)) { return; }
@@ -356,10 +383,32 @@ public sealed class FanCurveRunner(FanClient client, FanCurveStore store, Func<D
     private void Release(string zoneId, Driven d, string? why)
     {
         if (d.Duty is null) return;
-        try { if (IsGpu(zoneId)) client.GpuRelease(zoneId); else client.Release(zoneId); } catch (Exception ex) when (Soft(ex)) { }
+        GiveBack(zoneId);
         d.Duty = null;
         d.Problem = why;
         if (why is not null) Log($"{zoneId}: released — {why}");
+    }
+
+    private void GiveBack(string zoneId)
+    {
+        _unreleased.Remove(zoneId);
+        try { if (IsGpu(zoneId)) client.GpuRelease(zoneId); else client.Release(zoneId); }
+        catch (Exception ex) when (Soft(ex))
+        {
+            if (ex.Message.Contains("controlled by another client", StringComparison.Ordinal)) return; // no longer ours
+            Log($"{zoneId}: giving it back failed, trying again: {ex.Message.Replace("openhw-helper: err ", "")}");
+            _unreleased.Add(zoneId);
+        }
+    }
+
+    /// <summary>Asks again for the releases that failed; a fan that is driven again meanwhile isn't given back.</summary>
+    private void RetryReleases()
+    {
+        foreach (var zone in _unreleased.ToList())
+        {
+            if (_driven.TryGetValue(zone, out var d) && d.Duty is not null) _unreleased.Remove(zone);
+            else GiveBack(zone);
+        }
     }
 
     private static bool Soft(Exception ex) =>

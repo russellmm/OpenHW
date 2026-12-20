@@ -4,6 +4,17 @@ Versioning: semantic — **minor** for a round of new features, **patch** for fi
 The version is set once, in `Directory.Build.props`; each release is tagged `vX.Y.Z`. The app shows
 `X.Y.Z · <git revision>`.
 
+## 1.2.3 — 2026-12-19 — a fan that couldn't be given back no longer stays at its last speed
+
+- **Fan Control**: giving a fan back (unticking its curve, lost readings) is one request to the helper. If that request
+  failed while other fans were driven, OpenHW forgot the fan, but the signal that keeps the others also kept this one:
+  it stayed at its last speed with nothing watching its temperature. Such a request is now repeated every poll, and until
+  it succeeds nothing renews the helper's 15 s hold, so at worst every driven fan goes back to its own control.
+- **After sleep or a long stall** the helper has let the fans go; OpenHW now notices that for BMC fans too and takes them
+  again, at most once a minute (taking a BMC fan is a flash write).
+- **An open Fan Control window** renewed the hold on the NVIDIA fans just by showing them, also when the sensors had
+  stopped. It only looks now.
+
 ## 1.2.2 — 2026-12-04 — tray tiles keep their width; motherboard sensors no longer depend on OpenFan
 
 - **nct6775 loads with OpenHW (Linux)**: the Nuvoton Super I/O driver behind the motherboard's fan, temperature and

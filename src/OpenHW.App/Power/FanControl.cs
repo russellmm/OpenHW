@@ -38,7 +38,9 @@ public sealed class FanClient(Func<string, string>? request = null)
     public BmcThresholds? RestoreThresholds(string sensor) => GpuWire.Decode<BmcThresholds>(_request("bmcthreshoriginal " + sensor));
 
     // NVIDIA fans (protocol 15): ids "nvml:<uuid>:fan:<n>"; 0 % = the card's automatic control.
-    public GpuFanDriverStatus? GpuStatus() => GpuWire.Decode<GpuFanDriverStatus>(_request("gpufans " + Token));
+    // With the token the helper also renews this client's hold on its fans: only the runner's own poll may do that, never
+    // a window that merely looks (the fans would stay held after the polls stopped).
+    public GpuFanDriverStatus? GpuStatus(bool asOwner = false) => GpuWire.Decode<GpuFanDriverStatus>(_request(asOwner ? "gpufans " + Token : "gpufans"));
     public string GpuSet(string id, int percent) => _request($"gpufanset {Token} {id} {percent.ToString(CultureInfo.InvariantCulture)}");
     public string GpuRelease(string id = "all") => _request($"gpufanrelease {Token} {id}");
 

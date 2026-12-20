@@ -16,7 +16,8 @@ public sealed class FanCurveTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("openhw-fancurves-").FullName;
     private readonly List<string> _sent = [];
     private DateTime _now = new(2026, 11, 17, 10, 0, 0);
-    private bool _refuseFourth;
+    private bool _refuseFourth, _refuseRelease;
+    private string _held = "99"; // what a beat answers: the fans the helper holds for us
 
     public void Dispose() => Directory.Delete(_dir, true);
 
@@ -45,10 +46,11 @@ public sealed class FanCurveTests : IDisposable
         var p = line.Split(' ');
         return p[0] switch
         {
+            "fanrelease" or "gpufanrelease" when _refuseRelease => throw new IOException("The read operation timed out."),
             "fanset" => $"{p[2]} {p[3]}",
             "gpufanset" => $"{p[2]} {p[3]}",
             "gpufanrelease" => p[2],
-            "fanbeat" => "1",
+            "fanbeat" => _held,
             "fanrelease" => p[2],
             "fancurve" when _refuseFourth && !p[2].Split(',')[3].StartsWith("70:", StringComparison.Ordinal) =>
                 throw new IOException("openhw-helper: err The BMC refused the curve for CHA_FAN2 (completion 0xcc)."),
@@ -175,6 +177,54 @@ public sealed class FanCurveTests : IDisposable
         Assert.Contains("fanbeat", string.Join('\n', _sent), StringComparison.Ordinal);
         Assert.Equal("OpenHW-driven", runner.State("bmc:3").Mode);
         Assert.Equal(50, runner.State("bmc:3").Duty);
+    }
+
+    [Fact]
+    public void AReleaseThatFailedIsAskedForAgainAndNoBeatKeepsTheFanHeldMeanwhile()
+    {
+        var store = Store();
+        var runner = Runner(store);
+        store.Assignments["bmc:3"] = "nvml";
+        store.Assignments["nvml:GPU-x:fan:0"] = "nvml";
+        int Count(string start) => _sent.Count(l => l.StartsWith(start, StringComparison.Ordinal));
+        void Tick() { _now = _now.AddSeconds(2); runner.Tick(_ => 60); }
+        Tick();
+        Assert.Equal(1, Count("fanbeat"));
+        _refuseRelease = true;
+        runner.Unassign("bmc:3");
+        for (var i = 0; i < FanCurveRunner.GpuHoldCheckEvery + 1; i++) Tick();
+        Assert.Equal((FanCurveRunner.GpuHoldCheckEvery + 2, 1, 0), (Count("fanrelease"), Count("fanbeat"), Count("gpufans "))); // nothing that renews the lease
+        _refuseRelease = false;
+        Tick();
+        Tick();
+        Assert.Equal((FanCurveRunner.GpuHoldCheckEvery + 3, 3), (Count("fanrelease"), Count("fanbeat")));
+    }
+
+    [Fact]
+    public void FansWhoseLeaseRanOutAreTakenAgainButNotMoreThanOnceAMinute()
+    {
+        var store = Store();
+        var runner = Runner(store);
+        store.Assignments["bmc:3"] = "nvml";
+        int Sets() => _sent.Count(l => l.StartsWith("fanset", StringComparison.Ordinal));
+        void Ticks(int n) { for (var i = 0; i < n; i++) { _now = _now.AddSeconds(2); runner.Tick(_ => 60); } }
+        Ticks(3);
+        Assert.Equal(1, Sets());
+        _held = "0";
+        Ticks(10);
+        Assert.Equal(2, Sets());
+        _now = _now.AddSeconds(60);
+        Ticks(3);
+        Assert.Equal(3, Sets());
+    }
+
+    [Fact]
+    public void LookingAtTheNvidiaFansDoesNotRenewTheHoldOnThem()
+    {
+        var client = new FanClient(line => { _sent.Add(line); return GpuWire.Encode(new GpuFanDriverStatus(null, [])); });
+        client.GpuStatus();
+        client.GpuStatus(asOwner: true);
+        Assert.Equal(["gpufans", "gpufans " + client.Token], _sent);
     }
 
     [Fact]
